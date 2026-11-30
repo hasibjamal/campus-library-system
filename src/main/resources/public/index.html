@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campus Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Campus Library</div>
+        <div class="brand-sub">Books · Loans · Rooms</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-view="dashboard" class="active"><span data-icon="grid"></span>Dashboard</button>
+      <button data-view="books"><span data-icon="book"></span>Catalogue</button>
+      <button data-view="members"><span data-icon="users"></span>Members</button>
+      <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
+      <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
+      <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="store"><span class="dot"></span><span id="store">connecting…</span></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="page-title">Dashboard</h1>
+        <p id="page-sub" class="muted">Overview of the library today</p>
+      </div>
+      <div class="topbar-actions">
+        <label class="search">
+          <span data-icon="search"></span>
+          <input id="global-search" type="search" placeholder="Search books…" autocomplete="off">
+        </label>
+        <div class="date-chip" title="Simulated date for demos">
+          <span data-icon="clock"></span><b id="today">…</b>
+          <button class="chip-btn" data-advance="1">+1d</button>
+          <button class="chip-btn" data-advance="7">+7d</button>
+        </div>
+        <button class="icon-btn" id="theme-toggle" title="Switch light/dark"><span data-icon="moon"></span></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- DASHBOARD -->
+      <section class="view active" id="view-dashboard">
+        <div class="kpis" id="kpis"></div>
+        <div class="quick">
+          <button class="btn primary" data-quick="loan"><span data-icon="swap"></span>New loan</button>
+          <button class="btn" data-quick="book"><span data-icon="plus"></span>Add book</button>
+          <button class="btn" data-quick="member"><span data-icon="user-plus"></span>Register member</button>
+          <button class="btn" data-quick="room"><span data-icon="calendar"></span>Book a room</button>
+          <button class="btn" data-quick="scan"><span data-icon="bell"></span>Run overdue scan</button>
+        </div>
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-head"><h2>Needs attention</h2><span class="muted small">Overdue and due within 3 days</span></div>
+            <div id="attention"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Today’s room bookings</h2><a href="#" data-go="rooms" class="link">Open schedule</a></div>
+            <div id="today-rooms"></div>
+          </div>
+          <div class="card span-2">
+            <div class="card-head"><h2>Recent activity</h2><a href="#" data-go="activity" class="link">See all</a></div>
+            <ul class="timeline" id="recent-activity"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOOKS -->
+      <section class="view" id="view-books">
+        <div class="toolbar">
+          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section"></label>
+          <select id="book-section"><option value="">All sections</option></select>
+          <div class="segmented" id="book-availability">
+            <button data-filter="" class="on">All</button><button data-filter="available">Available</button><button data-filter="loaned">On loan</button>
+          </div>
+          <button class="btn" id="open-import"><span data-icon="upload"></span>Import</button>
+          <button class="btn primary" id="open-add-book"><span data-icon="plus"></span>Add book</button>
+        </div>
+        <div class="book-grid" id="book-grid"></div>
+      </section>
+
+      <!-- MEMBERS -->
+      <section class="view" id="view-members">
+        <div class="toolbar">
+          <label class="search grow"><span data-icon="search"></span><input id="member-search" type="search" placeholder="Name, e-mail or ID"></label>
+          <div class="segmented" id="member-type">
+            <button data-filter="" class="on">All</button><button data-filter="STUDENT">Students</button><button data-filter="STAFF">Staff</button>
+          </div>
+          <button class="btn primary" id="open-add-member"><span data-icon="user-plus"></span>Register member</button>
+        </div>
+        <div class="card flush">
+          <table class="table">
+            <thead><tr><th>Member</th><th>Type</th><th>Active loans</th><th>Fines</th><th class="right">Actions</th></tr></thead>
+            <tbody id="member-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- LOANS -->
+      <section class="view" id="view-loans">
+        <div class="toolbar">
+          <div class="segmented" id="loan-state"></div>
+          <span class="grow"></span>
+          <button class="btn" id="scan-overdue"><span data-icon="bell"></span>Overdue scan</button>
+          <button class="btn primary" id="open-new-loan"><span data-icon="swap"></span>New loan</button>
+        </div>
+        <div class="card flush">
+          <table class="table">
+            <thead><tr><th>Book</th><th>Member</th><th>State</th><th>Due</th><th>Fine</th><th class="right">Actions</th></tr></thead>
+            <tbody id="loan-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ROOMS -->
+      <section class="view" id="view-rooms">
+        <div class="toolbar">
+          <div class="date-nav">
+            <button class="icon-btn" id="day-prev" title="Previous day"><span data-icon="chev-left"></span></button>
+            <input type="date" id="room-date">
+            <button class="icon-btn" id="day-next" title="Next day"><span data-icon="chev-right"></span></button>
+            <button class="btn small" id="day-today">Today</button>
+          </div>
+          <span class="grow"></span>
+          <button class="btn" id="undo"><span data-icon="undo"></span>Undo last</button>
+          <button class="btn primary" id="open-book-room"><span data-icon="plus"></span>Book a room</button>
+        </div>
+        <div class="card">
+          <div class="schedule" id="schedule"></div>
+          <p class="muted small legend">Open 08:00–22:00 · max 3 hours · <span class="lock">staff only</span> rooms need a staff member. Click a booking to cancel it.</p>
+        </div>
+      </section>
+
+      <!-- ACTIVITY -->
+      <section class="view" id="view-activity">
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-head"><h2>Activity log</h2><span class="muted small">Every loan event</span></div>
+            <ul class="timeline" id="activity"></ul>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Catalogue structure</h2></div>
+            <pre class="tree" id="tree"></pre>
+            <div class="card-head" style="margin-top:20px"><h2>Authors</h2></div>
+            <div id="authors" class="authors"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- generic modal -->
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h3 id="modal-title">Title</h3>
+      <button class="icon-btn" data-close title="Close"><span data-icon="x"></span></button>
+    </div>
+    <form id="modal-form" novalidate>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="modal-submit">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
