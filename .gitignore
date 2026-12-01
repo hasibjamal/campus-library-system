@@ -3,3 +3,5 @@ data/
 *.iml
 .idea/
 .DS_Store
+web-tests/node_modules/
+web-tests/package-lock.json
