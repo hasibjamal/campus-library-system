@@ -489,7 +489,7 @@ function renderBooks() {
   const sel = $('#book-section');
   sel.innerHTML = '<option value="">All sections</option>' + sections.map(s => `<option ${s === section ? 'selected' : ''}>${esc(s)}</option>`).join('');
   const list = state.books.filter(b =>
-    (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id).toLowerCase().includes(q)) &&
+    (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id + ' ' + (b.isbn || '')).toLowerCase().includes(q)) &&
     (!section || b.section === section || b.section.startsWith(section + '/')) &&
     (!state.bookFilter || (state.bookFilter === 'available') === b.available));
   const sorters = {
@@ -517,7 +517,7 @@ function renderBooks() {
     <article class="book">
       <div class="cover ${b.coverUrl ? 'has-image' : ''}" style="background:${gradient(b.title)}">
         ${b.coverUrl ? `<img class="cover-img" src="${esc(b.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-        <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
+        <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}${b.copies > 1 ? ` · ${b.copiesFree}/${b.copies}` : ''}</span>
         <div class="cover-initials">${esc(initials(b.title))}</div>
         <div class="cover-section">${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</div>
       </div>
@@ -587,6 +587,8 @@ function openBookDetails(bookId) {
           <dt>Year</dt><dd>${b.year}</dd>
           <dt>Section</dt><dd>${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</dd>
           <dt>Status</dt><dd><span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>${b.waitlist ? ` · ${b.waitlist} waiting` : ''}</dd>
+          <dt>Copies</dt><dd>${b.copiesFree ?? (b.available ? 1 : 0)} of ${b.copies || 1} on the shelf</dd>
+          ${b.isbn ? `<dt>ISBN</dt><dd>${esc(b.isbn)}</dd>` : ''}
           <dt>Id</dt><dd class="muted">${esc(b.id)}</dd>
         </dl>
         <p class="details-desc">${b.description ? esc(b.description) : '<span class="muted">No description yet.</span>'}</p>
@@ -647,6 +649,9 @@ function openBookForm(book) {
       { row: [
         { name: 'author', label: 'Author', value: book ? book.author : '', required: true },
         { name: 'year', label: 'Year', type: 'number', min: 1450, max: 2100, value: book ? book.year : '', required: true }] },
+      { row: [
+        { name: 'isbn', label: 'ISBN', value: book ? book.isbn || '' : '', placeholder: '978-0-201-63361-0', hint: 'Optional, ISBN-10 or ISBN-13.' },
+        { name: 'copies', label: 'Copies', type: 'number', min: 1, max: 99, value: book ? book.copies || 1 : 1, required: true }] },
       { name: 'description', label: 'Description', type: 'textarea', rows: 3, value: book ? book.description || '' : '',
         placeholder: 'A sentence or two about the book (optional)' },
       { name: 'coverUrl', label: 'Cover picture address', type: 'url', value: book ? book.coverUrl || '' : '',
@@ -654,7 +659,7 @@ function openBookForm(book) {
     ],
     onSubmit: async (d) => {
       const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year),
-        description: d.description, coverUrl: d.coverUrl };
+        description: d.description, coverUrl: d.coverUrl, isbn: d.isbn, copies: Number(d.copies) };
       const saved = book ? await api('PUT', '/api/books/' + book.id, body) : await api('POST', '/api/books', body);
       return (book ? 'Updated ' : 'Added ') + saved.title;
     },
@@ -1178,7 +1183,8 @@ function renderPortalBooks() {
   const q = $('#portal-search').value.trim().toLowerCase();
   const mineOpen = new Set(me.loans.filter(l => ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state)).map(l => l.bookId));
   const queued = new Set(me.holds.filter(h => ['WAITING', 'READY'].includes(h.status)).map(h => h.bookId));
-  const list = books.filter(b => !q || (b.title + ' ' + b.author).toLowerCase().includes(q)).slice(0, 30);
+  const list = books.filter(b => !q || (b.title + ' ' + b.author + ' ' + (b.isbn || '')).toLowerCase().includes(q.replace(/-/g, '')) ||
+    (b.title + ' ' + b.author).toLowerCase().includes(q)).slice(0, 30);
   $('#portal-books').innerHTML = list.length ? list.map(b => {
     let action;
     if (mineOpen.has(b.id)) action = '<span class="badge primary">With you</span>';
@@ -1186,7 +1192,7 @@ function renderPortalBooks() {
     else if (b.available) action = `<button class="btn small primary" data-my-reserve="${esc(b.id)}">Reserve</button>`;
     else action = `<button class="btn small" data-my-queue="${esc(b.id)}">Join waitlist${b.waitlist ? ` (${b.waitlist})` : ''}</button>`;
     return `<li><div class="avatar" style="background:${gradient(b.title)}">${esc(initials(b.title))}</div>
-      <div class="grow"><b>${esc(b.title)}</b><div class="sub">${esc(b.author)} · ${b.year} · ${b.available ? 'on the shelf' : 'on loan'}</div></div>${action}</li>`;
+      <div class="grow"><b>${esc(b.title)}</b><div class="sub">${esc(b.author)} · ${b.year} · ${b.available ? (b.copies > 1 ? `${b.copiesFree} of ${b.copies} on the shelf` : 'on the shelf') : 'on loan'}</div></div>${action}</li>`;
   }).join('') : `<li>${emptyState('book', 'No book matches.')}</li>`;
 }
 $('#portal-search').addEventListener('input', () => { if (state.portal) renderPortalBooks(); });

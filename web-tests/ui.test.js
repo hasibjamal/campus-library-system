@@ -19,7 +19,9 @@ const loans = [], res = [], undo = [], log = [];
 const holds = id => loans.some(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
 const waitlist = [];
 const openHolds = id => waitlist.filter(h => h.bookId === id && ['WAITING', 'READY'].includes(h.status));
-const bookView = b => ({ ...b, available: !holds(b.id), waitlist: openHolds(b.id).length });
+const outCount = id => loans.filter(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state)).length;
+const bookView = b => { const copies = b.copies || 1, free = Math.max(0, copies - outCount(b.id));
+  return { ...b, copies, copiesFree: free, available: free > 0, waitlist: openHolds(b.id).length }; };
 const holdView = h => ({ ...h, bookTitle: (books.find(b => b.id === h.bookId) || {}).title, memberName: (members.find(m => m.id === h.memberId) || {}).name,
   position: openHolds(h.bookId).indexOf(h) + 1 });
 const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m.id && ['RESERVED','BORROWED','OVERDUE'].includes(l.state)).length });
@@ -102,6 +104,7 @@ function handle(method, path, body) {
   if ((m = p.match(/^\/api\/books\/(B-\d+)$/))) {
     const b = books.find(x => x.id === m[1]);
     if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year });
+      if (body.copies !== undefined) b.copies = body.copies; if (body.isbn !== undefined) b.isbn = body.isbn.replace(/[\s-]/g, '');
       if (body.description !== undefined) b.description = body.description; if (body.coverUrl !== undefined) b.coverUrl = body.coverUrl; return json(200, bookView(b)); }
     if (method === 'DELETE') { if (holds(b.id)) return json(409, { error: 'Book is on loan' }); books.splice(books.indexOf(b), 1); return json(204); }
   }
@@ -497,6 +500,19 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#account-rows [data-remove-account="dana"]')); submitModal(); await tick(); await tick();
   check('account removed', lastToast().includes('Removed dana') && $$('#account-rows tr').length === 2);
 
+  // ISBN and copies
+  click($('#nav [data-view="books"]'));
+  click($('#book-grid [data-edit-book="B-1"]'));
+  check('book form has isbn and copies', !!$('#modal-body [name="isbn"]') && $('#modal-body [name="copies"]').value === '1');
+  setField('isbn', '978-0-201-63361-0'); setField('copies', '3'); submitModal(); await tick(); await tick();
+  check('copies shown on the card', $('#book-grid').textContent.includes('Available · 3/3'));
+  $('#book-search').value = '63361'; $('#book-search').dispatchEvent(new w.Event('input'));
+  check('search by isbn', $$('.book').length === 1 && $('.book').textContent.includes('Design Patterns'));
+  $('#book-search').value = ''; $('#book-search').dispatchEvent(new w.Event('input'));
+  click($('#book-grid [data-book-details="B-1"]'));
+  check('details show copies and isbn', $('#modal-body').textContent.includes('3 of 3 on the shelf') && $('#modal-body').textContent.includes('9780201633610'));
+  $('#modal-form [data-close].btn').click();
+
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
   click($('#logout')); await tick();
@@ -566,7 +582,7 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('docs list every operation', d$$('details.op').length === totalOps && totalOps >= 48);
   check('docs show version', d$('#api-version').textContent === 'v' + openapi.info.version);
   d$('#filter').value = 'hold'; d$('#filter').dispatchEvent(new docs.window.Event('input'));
-  check('docs filter', d$$('details.op').length === 3 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
+  check('docs filter', d$$('details.op').length === 5 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
   d$('#filter').value = ''; d$('#filter').dispatchEvent(new docs.window.Event('input'));
   d$('#tags [data-tag="Loans"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
   check('docs tag chip', d$$('section.group').length === 1 && d$('section.group h2').textContent === 'Loans');
