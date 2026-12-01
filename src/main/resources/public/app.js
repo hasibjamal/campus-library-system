@@ -212,12 +212,13 @@ async function refresh() {
   if (!state.roomDate) state.roomDate = health.today;
   $('#today').textContent = health.today;
   $('#store').textContent = health.store + ' database';
-  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors, sections] = await Promise.all([
+  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors, sections, popular] = await Promise.all([
     api('GET', '/api/stats'), api('GET', '/api/books'), api('GET', '/api/members'), api('GET', '/api/loans'),
     api('GET', '/api/rooms'), api('GET', '/api/reservations?date=' + state.roomDate),
     api('GET', '/api/reservations?date=' + health.today), api('GET', '/api/activity'),
-    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors'), api('GET', '/api/stats/sections')]);
-  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity, sections });
+    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors'), api('GET', '/api/stats/sections'),
+    api('GET', '/api/stats/popular?limit=5')]);
+  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity, sections, popular });
   renderDashboard();
   renderBooks();
   renderMembers();
@@ -267,6 +268,9 @@ function renderDashboard() {
     </div>`).join('') : emptyState('calendar', 'No rooms booked today.');
   renderActivity(state.activity.slice(-6), $('#recent-activity'));
   renderSectionChart();
+  $('#popular').innerHTML = state.popular.length
+    ? state.popular.map(p => `<li><span class="grow">${esc(p.title)}</span><span class="badge primary">${p.loans} loan${p.loans === 1 ? '' : 's'}</span></li>`).join('')
+    : `<li>${emptyState('book', 'No loans yet.')}</li>`;
 }
 
 function renderSectionChart() {

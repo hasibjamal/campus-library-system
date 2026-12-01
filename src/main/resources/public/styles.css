@@ -139,6 +139,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .bar-avail { position: absolute; inset: 0 auto 0 0; background: var(--primary); border-radius: 999px; transition: width .4s ease-out; }
 .bar-value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* ---------- popular ---------- */
+.popular { list-style: none; margin: 0; padding: 0; counter-reset: rank; }
+.popular li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); counter-increment: rank; }
+.popular li:last-child { border-bottom: none; }
+.popular li::before { content: counter(rank); width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--primary-soft); color: var(--primary); flex: none; }
+.popular .grow { font-weight: 600; }
+
 /* ---------- lists ---------- */
 .row-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .row-item:last-child { border-bottom: none; }
