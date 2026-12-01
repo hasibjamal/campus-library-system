@@ -123,6 +123,14 @@ public class LibraryFacade {
         return catalog.getBook(bookId);
     }
 
+    public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl) {
+        return catalog.addBook(sectionPath, title, author, year, description, coverUrl);
+    }
+
+    public Book setBookDetails(String bookId, String description, String coverUrl) {
+        return catalog.setDetails(bookId, description, coverUrl);
+    }
+
     public Book updateBook(String bookId, String title, String author, int year) {
         return catalog.updateBook(bookId, title, author, year);
     }

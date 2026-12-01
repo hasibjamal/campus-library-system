@@ -343,4 +343,20 @@ class ApiServerTest {
         assertEquals(404, call("DELETE", "/api/holds/H-404", null).status());
         assertEquals(400, post("/api/holds", "{\"memberId\":\"M-2\"}").status());
     }
+
+    @Test
+    void bookDescriptionAndCover() throws Exception {
+        Res created = post("/api/books", "{\"section\":\"Art\",\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1972,"
+                + "\"description\":\"Essays on how we look at art.\",\"coverUrl\":\"https://example.org/ways.jpg\"}");
+        assertEquals(201, created.status());
+        assertTrue(created.has("\"description\":\"Essays on how we look at art.\"") && created.has("\"coverUrl\":\"https://example.org/ways.jpg\""));
+        String id = created.body().replaceAll(".*\"id\":\"(B-\\d+)\".*", "$1");
+        Res edited = call("PUT", "/api/books/" + id, "{\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1973}");
+        assertTrue(edited.has("\"year\":1973") && edited.has("example.org/ways.jpg"), "leaving the fields out keeps them");
+        assertTrue(call("PUT", "/api/books/" + id, "{\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1973,\"coverUrl\":\"\"}")
+                .has("\"coverUrl\":\"\""));
+        assertEquals(400, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"coverUrl\":\"ftp://x\"}").status());
+        assertTrue(!get("/api/books").has("\"title\":\"X\""), "a refused cover adds nothing");
+        assertTrue(get("/api/books/B-1").has("\"description\":\"\""));
+    }
 }

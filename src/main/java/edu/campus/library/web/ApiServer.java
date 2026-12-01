@@ -392,13 +392,18 @@ public class ApiServer {
 
     private void createBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
-        Book b = library.addBook(required(in.section(), "section"), in.title(), in.author(), required(in.year(), "year"));
+        Book b = library.addBook(required(in.section(), "section"), in.title(), in.author(), required(in.year(), "year"),
+                in.description(), in.coverUrl());
         ctx.status(201).json(bookView(b.id()));
     }
 
     private void updateBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
-        library.updateBook(ctx.pathParam("id"), in.title(), in.author(), required(in.year(), "year"));
+        Book b = library.updateBook(ctx.pathParam("id"), in.title(), in.author(), required(in.year(), "year"));
+        if (in.description() != null || in.coverUrl() != null) {
+            library.setBookDetails(b.id(), in.description() != null ? in.description() : b.description(),
+                    in.coverUrl() != null ? in.coverUrl() : b.coverUrl());
+        }
         ctx.json(bookView(ctx.pathParam("id")));
     }
 
