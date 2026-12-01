@@ -59,6 +59,7 @@
       <button data-view="members"><span data-icon="users"></span>Members</button>
       <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
       <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
+      <button data-view="notices"><span data-icon="bell"></span>Notices</button>
       <button data-view="reports"><span data-icon="chart"></span>Reports</button>
       <button data-view="accounts"><span data-icon="lock"></span>Accounts</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
@@ -226,6 +227,19 @@
       </section>
 
       <!-- ACTIVITY -->
+      <!-- NOTICES -->
+      <section class="view" id="view-notices">
+        <div class="toolbar">
+          <label class="search"><span data-icon="search"></span><input id="notice-search" type="search" placeholder="Member, subject or text" aria-label="Filter notices"></label>
+          <div class="segmented" id="notice-channel" role="group" aria-label="Channel">
+            <button data-channel="" class="on">All</button><button data-channel="email">E-mail</button><button data-channel="sms">SMS</button>
+          </div>
+          <span class="grow"></span>
+          <span class="muted small" id="notice-count"></span>
+        </div>
+        <div class="card"><ul class="notices" id="notice-list"></ul></div>
+      </section>
+
       <!-- ACCOUNTS -->
       <section class="view" id="view-accounts">
         <div class="toolbar">
@@ -310,6 +324,8 @@
       <section class="card">
         <div class="card-head"><h2>My waitlist</h2></div>
         <ul class="portal-list" id="portal-holds"></ul>
+        <div class="card-head" style="margin-top:20px"><h2>Messages from the library</h2></div>
+        <ul class="notices compact" id="portal-notices"></ul>
       </section>
     </div>
     <section class="card">

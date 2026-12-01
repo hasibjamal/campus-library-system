@@ -26,6 +26,7 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
+const notices = [];
 const accounts = [{ username: 'librarian', role: 'LIBRARIAN', memberId: null, createdOn: '2026-08-01' },
   { username: 'aigerim', role: 'MEMBER', memberId: 'M-1', createdOn: '2026-08-20' }];
 let signedIn = true, passwordChanges = 0, who = 'librarian';
@@ -51,7 +52,7 @@ function handle(method, path, body) {
   if (!signedIn) return json(401, { error: 'Please sign in' });
   if (who === 'aigerim' && !p.startsWith('/api/me')) return json(403, { error: 'This part of the library is for librarians' });
   if (p === '/api/me') return json(200, { member: memberView(members[0]), today, loans: loans.filter(l => l.memberId === 'M-1').map(loanView),
-    holds: waitlist.filter(h => h.memberId === 'M-1').map(holdView) });
+    holds: waitlist.filter(h => h.memberId === 'M-1').map(holdView), notices: notices.filter(n => n.memberId === 'M-1').reverse() });
   if (p === '/api/me/books') return json(200, books.map(bookView));
   if (p === '/api/me/reservations') { const l = { id: 'L-' + (++seq), bookId: body.bookId, memberId: 'M-1', state: 'RESERVED', dueDate: null, fine: '0.00', renewals: 0 }; loans.push(l); return json(201, loanView(l)); }
   if ((m0 = p.match(/^\/api\/me\/loans\/(L-\d+)\/renew$/))) { const l = loans.find(x => x.id === m0[1]); l.dueDate = '2026-09-29'; l.renewals = 1; return json(200, loanView(l)); }
@@ -75,6 +76,7 @@ function handle(method, path, body) {
       busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
       topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
   }
+  if (p === '/api/notices') return json(200, notices.slice().reverse());
   if (p === '/api/accounts' && method === 'GET') return json(200, accounts);
   if (p === '/api/accounts' && method === 'POST') {
     if ((body.password || '').length < 8) return json(400, { error: 'Password must be at least 8 characters' });
@@ -469,6 +471,21 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('period switch', reportCalls[reportCalls.length - 1] === 3 && $$('#report-loans .column').length === 3 && $('#report-months [data-months="3"]').classList.contains('on'));
   check('period label', $('#report-period').textContent.startsWith('2026-07-01'));
 
+  // notices
+  click($('#nav [data-view="notices"]')); await tick(); await tick();
+  check('empty notices page', $('#notice-list').textContent.includes('No notices sent yet'));
+  notices.push({ number: 1, date: '2026-09-01', channel: 'email', memberId: 'M-1', memberName: 'Aigerim', subject: 'Overdue: Design Patterns', body: 'Please return it.' },
+    { number: 2, date: '2026-09-01', channel: 'sms', memberId: 'M-1', memberName: 'Aigerim', subject: 'Overdue: Design Patterns', body: 'Please return it.' },
+    { number: 3, date: '2026-09-02', channel: 'email', memberId: 'M-1001', memberName: 'Nur Alieva', subject: 'Your book is ready', body: 'Collect it at the desk.' });
+  click($('#undo')); await tick(); await tick();
+  check('notices listed newest first', $$('#notice-list li').length === 3 && $('#notice-list li').textContent.includes('Your book is ready'));
+  click($('#notice-channel [data-channel="sms"]'));
+  check('notices by channel', $$('#notice-list li').length === 1 && $('#notice-count').textContent === '1 notice');
+  click($('#notice-channel [data-channel=""]'));
+  $('#notice-search').value = 'nur'; $('#notice-search').dispatchEvent(new w.Event('input'));
+  check('notices search', $$('#notice-list li').length === 1 && $('#notice-list').textContent.includes('Nur Alieva'));
+  $('#notice-search').value = ''; $('#notice-search').dispatchEvent(new w.Event('input'));
+
   // staff accounts
   click($('#nav [data-view="accounts"]')); await tick(); await tick();
   check('accounts page lists logins', $$('#account-rows tr').length === 2 && $('#account-rows').textContent.includes('Member') && $('#account-rows').textContent.includes('you'));
@@ -516,6 +533,7 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   $('#login-user').value = 'aigerim'; $('#login-pass').value = 'reading-rocks';
   $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick(); await tick();
   check('member sees the portal, not the desk', !$('#portal').hidden && $('.app').hidden && $('#portal-hello').textContent.includes('M-1'));
+  check('portal messages show e-mails only', $$('#portal-notices li').length === 1 && $('#portal-notices').textContent.includes('Overdue'));
   check('portal kpis', $$('#portal-kpis .kpi').length === 4 && $('#portal-kpis').textContent.includes('Books with me'));
   check('portal shows own loan', $('#portal-loans').textContent.includes('Design Patterns') && !!$('#portal [data-my-renew="L-950"]'));
   click($('#portal [data-my-renew="L-950"]')); await tick(); await tick(); await tick();

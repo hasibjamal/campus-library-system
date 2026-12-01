@@ -35,6 +35,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
@@ -207,6 +208,7 @@ const TITLES = {
   rooms: ['Study rooms', 'Daily schedule and bookings'],
   reports: ['Reports', 'Lending, fines and room use month by month'],
   accounts: ['Accounts', 'Who can sign in to the website'],
+  notices: ['Notices', 'Every message sent to members, newest first'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -222,6 +224,7 @@ function setView(name) {
   $('#page-sub').textContent = s;
   if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
   if (name === 'accounts' && state.today) loadAccounts();
+  if (name === 'notices' && state.today) loadNotices().catch(ex => toast(ex.message, true));
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 document.addEventListener('click', (e) => {
@@ -283,7 +286,38 @@ async function refresh() {
   $('#nav-overdue').textContent = overdue;
   if (state.view === 'reports') await loadReport();
   if (state.view === 'accounts') await loadAccounts();
+  if (state.view === 'notices') await loadNotices();
 }
+
+// ------------------------------------------------------------------ notices
+state.noticeChannel = '';
+function noticeHtml(n, showMember) {
+  return `<li><div class="tl-dot ${n.channel === 'sms' ? 'tone-info' : 'tone-primary'}">${icon(n.channel === 'sms' ? 'bell' : 'mail')}</div>
+    <div class="grow"><div class="notice-top"><b>${esc(n.subject)}</b><span class="badge mute">${esc(n.channel === 'sms' ? 'SMS' : 'E-mail')}</span>
+      <span class="muted small">${esc(n.date)}</span></div>
+      ${showMember ? `<div class="sub">to ${esc(n.memberName)} · ${esc(n.memberId)}</div>` : ''}
+      <div class="notice-body">${esc(n.body)}</div></div></li>`;
+}
+async function loadNotices() {
+  state.notices = await api('GET', '/api/notices');
+  renderNotices();
+}
+function renderNotices() {
+  const q = $('#notice-search').value.trim().toLowerCase();
+  const list = (state.notices || []).filter(n => (!state.noticeChannel || n.channel === state.noticeChannel) &&
+    (!q || [n.memberName, n.memberId, n.subject, n.body].join(' ').toLowerCase().includes(q)));
+  $('#notice-count').textContent = `${list.length} notice${list.length === 1 ? '' : 's'}`;
+  $('#notice-list').innerHTML = list.length ? list.map(n => noticeHtml(n, true)).join('')
+    : `<li>${emptyState('bell', state.notices && state.notices.length ? 'No notice matches.' : 'No notices sent yet. Run the overdue scan or return a book someone is waiting for.')}</li>`;
+}
+$('#notice-search').addEventListener('input', renderNotices);
+$('#notice-channel').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-channel]');
+  if (!b) return;
+  state.noticeChannel = b.dataset.channel;
+  $$('#notice-channel button').forEach(x => x.classList.toggle('on', x === b));
+  renderNotices();
+});
 
 // ------------------------------------------------------------------ accounts
 async function loadAccounts() {
@@ -1134,6 +1168,9 @@ async function loadPortal() {
       <span class="badge ${h.status === 'READY' ? 'ok' : 'info'}">${h.status === 'READY' ? 'Ready' : 'Waiting'}</span>
       <button class="btn small icon danger" title="Leave the waitlist" data-my-leave="${esc(h.id)}">${icon('x')}</button></li>`).join('')
     : `<li>${emptyState('users', 'You are not waiting for any book.')}</li>`;
+  const mail = me.notices.filter(n => n.channel === 'email');   // one copy per message is enough here
+  $('#portal-notices').innerHTML = mail.length ? mail.slice(0, 5).map(n => noticeHtml(n, false)).join('')
+    : `<li>${emptyState('bell', 'No messages yet.')}</li>`;
   renderPortalBooks();
 }
 function renderPortalBooks() {
