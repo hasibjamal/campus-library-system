@@ -585,6 +585,13 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-loan]');
   if (!t) return;
   const action = t.dataset.action;
+  if (action === 'return') {
+    act(() => api('POST', `/api/loans/${t.dataset.loan}/return`)).then(l => {
+      if (l) toast(Number(l.fine) > 0 ? `Returned late — fine of ${l.fine} charged` : 'Returned on time', false,
+        { label: 'Receipt', run: () => showReceipt(l) });
+    });
+    return;
+  }
   act(() => api('POST', `/api/loans/${t.dataset.loan}/${action}`), l => ({
     pickup: `${l.bookTitle} picked up, due ${l.dueDate}`,
     renew: `Renewed — now due ${l.dueDate}`,
@@ -611,6 +618,28 @@ function openNewLoan(memberId, bookId) {
   });
 }
 $('#open-new-loan').addEventListener('click', () => openNewLoan());
+function showReceipt(l) {
+  const late = Number(l.fine) > 0;
+  openModal({
+    title: 'Return receipt',
+    submit: 'Print',
+    html: `<div class="receipt">
+      <div class="receipt-head"><b>Campus Library</b><span>${esc(l.returnedOn || state.today)}</span></div>
+      <dl>
+        <dt>Receipt for loan</dt><dd>${esc(l.id)}</dd>
+        <dt>Book</dt><dd>${esc(l.bookTitle)} (${esc(l.bookId)})</dd>
+        <dt>Member</dt><dd>${esc(l.memberName)} (${esc(l.memberId)})</dd>
+        <dt>Borrowed</dt><dd>${esc(l.borrowedOn || '—')}</dd>
+        <dt>Due</dt><dd>${esc(l.dueDate || '—')}</dd>
+        <dt>Returned</dt><dd>${esc(l.returnedOn || '—')}</dd>
+      </dl>
+      <div class="receipt-total ${late ? 'late' : ''}"><span>${late ? 'Late fine' : 'No fine'}</span><b>${esc(l.fine)}</b></div>
+      <p class="sub">Thank you for returning your book.</p>
+    </div>`,
+    onSubmit: async () => { window.print(); },
+  });
+}
+
 const runOverdueScan = () => act(() => api('POST', '/api/loans/overdue-scan'),
   list => list.length ? `${list.length} loan(s) flagged overdue — notices sent` : 'No new overdue loans');
 $('#scan-overdue').addEventListener('click', runOverdueScan);

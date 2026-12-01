@@ -265,6 +265,22 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .loading-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; background: linear-gradient(90deg, #6366F1, #22D3EE); animation: load 1s ease-in-out infinite; border-radius: 0 3px 3px 0; }
 @keyframes load { from { left: -35%; } to { left: 100%; } }
 
+/* ---------- receipt ---------- */
+.receipt { border: 1px dashed var(--border); border-radius: 12px; padding: 18px; font-size: 14px; }
+.receipt-head { display: flex; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+.receipt dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 0; }
+.receipt dt { color: var(--muted); }
+.receipt dd { margin: 0; font-weight: 500; }
+.receipt-total { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 10px; border-top: 2px solid var(--text); font-size: 16px; }
+.receipt-total.late b { color: var(--bad); }
+@media print {
+  body * { visibility: hidden; }
+  .modal, .modal * { visibility: visible; }
+  .modal-backdrop { background: none; position: absolute; inset: 0; display: block; padding: 0; }
+  .modal { box-shadow: none; border: none; width: 100%; }
+  .modal-foot, .modal-head button { display: none; }
+}
+
 /* ---------- toasts ---------- */
 .toasts { position: fixed; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 60; }
 .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--ok); border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(15,23,42,.16); min-width: 260px; max-width: 380px; animation: slide .2s ease-out; }
