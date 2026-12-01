@@ -128,4 +128,30 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         assertEquals(DAY.plusDays(2), back.readyOn());
         assertEquals("M-1", back.memberId());
     }
+
+    @Test
+    void bookDetailsArePersisted() {
+        Section root = new Section("Catalogue");
+        root.add(new Book("B-1", "Sapiens", "Harari", 2011, "A brief history of humankind.", "https://example.org/sapiens.jpg"));
+        factory().catalog().saveRoot(root);
+        Book back = reopen().catalog().loadRoot().books().findFirst().orElseThrow();
+        assertEquals("A brief history of humankind.", back.description());
+        assertEquals("https://example.org/sapiens.jpg", back.coverUrl());
+    }
+
+    @Test
+    void olderDatabaseFilesGainTheNewBookColumns() throws Exception {
+        Path old = dir.resolve("old.db");
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection("jdbc:sqlite:" + old);
+             java.sql.Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE books (id TEXT PRIMARY KEY, section_id INTEGER NOT NULL, title TEXT NOT NULL,"
+                    + " author TEXT NOT NULL, year INTEGER NOT NULL, position INTEGER NOT NULL)");
+            st.execute("CREATE TABLE sections (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, position INTEGER NOT NULL)");
+            st.execute("INSERT INTO sections VALUES (1, NULL, 'Catalogue', 0)");
+            st.execute("INSERT INTO books VALUES ('B-1', 1, 'Sapiens', 'Harari', 2011, 0)");
+        }
+        Book back = new SqliteRepositoryFactory(old).catalog().loadRoot().books().findFirst().orElseThrow();
+        assertEquals("Sapiens", back.title());
+        assertEquals("", back.description());
+    }
 }

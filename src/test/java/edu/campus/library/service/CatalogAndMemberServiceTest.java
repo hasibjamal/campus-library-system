@@ -80,4 +80,16 @@ class CatalogAndMemberServiceTest {
         assertEquals(java.time.LocalDate.of(2026, 1, 4), d.today());
         assertThrows(IllegalArgumentException.class, () -> d.advanceDays(-1));
     }
+
+    @Test
+    void bookDetailsCanBeSetAndSurviveEdits() {
+        Book b = w.catalog.setDetails("B-1", "  The Gang of Four classic.  ", "https://example.org/gof.png");
+        assertEquals("The Gang of Four classic.", b.description());
+        Book edited = w.catalog.updateBook("B-1", "Design Patterns (2nd)", b.author(), b.year());
+        assertEquals("https://example.org/gof.png", edited.coverUrl(), "editing the title keeps the cover");
+        assertEquals("", w.catalog.setDetails("B-1", "", " ").coverUrl());
+        assertThrows(IllegalArgumentException.class, () -> w.catalog.setDetails("B-1", "x", "javascript:alert(1)"));
+        assertThrows(IllegalArgumentException.class, () -> w.catalog.setDetails("B-1", "x".repeat(1001), ""));
+        assertThrows(java.util.NoSuchElementException.class, () -> w.catalog.setDetails("B-404", "", ""));
+    }
 }

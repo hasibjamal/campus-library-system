@@ -25,7 +25,14 @@ public final class SqliteDatabase {
         "CREATE TABLE IF NOT EXISTS holds (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, member_id TEXT NOT NULL,"
             + " joined_on TEXT NOT NULL, status TEXT NOT NULL, ready_on TEXT)",
         "CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, section_id INTEGER NOT NULL, title TEXT NOT NULL,"
-            + " author TEXT NOT NULL, year INTEGER NOT NULL, position INTEGER NOT NULL)"
+            + " author TEXT NOT NULL, year INTEGER NOT NULL, position INTEGER NOT NULL,"
+            + " description TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '')"
+    };
+
+    /** Columns added after version 1.1. Older database files get them on first start. */
+    private static final String[][] ADDED_COLUMNS = {
+        {"books", "description", "TEXT NOT NULL DEFAULT ''"},
+        {"books", "cover_url", "TEXT NOT NULL DEFAULT ''"},
     };
 
     private final String url;
@@ -44,8 +51,25 @@ public final class SqliteDatabase {
             for (String sql : SCHEMA) {
                 st.execute(sql);
             }
+            for (String[] col : ADDED_COLUMNS) {
+                if (!hasColumn(c, col[0], col[1])) {
+                    st.execute("ALTER TABLE " + col[0] + " ADD COLUMN " + col[1] + " " + col[2]);
+                }
+            }
         } catch (SQLException e) {
             throw new DataAccessException("Cannot create schema in " + file, e);
+        }
+    }
+
+    private static boolean hasColumn(Connection c, String table, String column) throws SQLException {
+        try (Statement st = c.createStatement();
+             java.sql.ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

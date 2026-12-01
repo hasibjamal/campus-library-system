@@ -11,6 +11,9 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 public class CatalogService {
+    static final int MAX_DESCRIPTION = 1000;
+    static final int MAX_COVER_URL = 500;
+
     private final CatalogRepository repository;
     private final IdGenerator ids;
 
@@ -65,7 +68,28 @@ public class CatalogService {
 
     public Book updateBook(String bookId, String title, String author, int year) {
         Book current = getBook(bookId);
-        Book updated = new Book(current.id(), required(title, "Title"), required(author, "Author"), year);
+        Book updated = new Book(current.id(), required(title, "Title"), required(author, "Author"), year,
+                current.description(), current.coverUrl());
+        Section root = root();
+        root.replaceBook(updated);
+        repository.saveRoot(root);
+        return updated;
+    }
+
+    /** Sets the blurb and cover picture of a book. Blank values clear them. */
+    public Book setDetails(String bookId, String description, String coverUrl) {
+        String text = description == null ? "" : description.strip();
+        if (text.length() > MAX_DESCRIPTION) {
+            throw new IllegalArgumentException("Description is longer than " + MAX_DESCRIPTION + " characters");
+        }
+        String cover = coverUrl == null ? "" : coverUrl.strip();
+        if (!cover.isEmpty() && !(cover.startsWith("https://") || cover.startsWith("http://"))) {
+            throw new IllegalArgumentException("Cover must be a web address starting with http:// or https://");
+        }
+        if (cover.length() > MAX_COVER_URL) {
+            throw new IllegalArgumentException("Cover address is longer than " + MAX_COVER_URL + " characters");
+        }
+        Book updated = getBook(bookId).withDetails(text, cover);
         Section root = root();
         root.replaceBook(updated);
         repository.saveRoot(root);
