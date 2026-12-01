@@ -21,6 +21,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -32,12 +33,28 @@ const ICONS = {
   'chev-left': '<path d="m15 6-6 6 6 6"/>',
   'chev-right': '<path d="m9 6 6 6-6 6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 const paintIcons = (root = document) => $$('[data-icon]', root).forEach(el => { if (!el.firstChild) el.innerHTML = icon(el.dataset.icon); });
 
+let pending = 0;
+function loading(delta) {
+  pending = Math.max(0, pending + delta);
+  $('#loading').hidden = pending === 0;
+}
+
 async function api(method, path, body, raw = false) {
+  loading(+1);
+  try {
+    return await request(method, path, body, raw);
+  } finally {
+    loading(-1);
+  }
+}
+
+async function request(method, path, body, raw) {
   const options = { method, headers: {} };
   if (body !== undefined) {
     options.body = raw ? body : JSON.stringify(body);
@@ -51,13 +68,21 @@ async function api(method, path, body, raw = false) {
   return data;
 }
 
-function toast(message, isError = false) {
+function toast(message, isError = false, action) {
   const el = document.createElement('div');
   el.className = 'toast' + (isError ? ' error' : '');
-  el.innerHTML = `<span class="t-icon">${icon(isError ? 'alert' : 'check')}</span><div>${esc(message)}</div>`;
+  el.innerHTML = `<span class="t-icon">${icon(isError ? 'alert' : 'check')}</span><div class="grow">${esc(message)}</div>`;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { el.remove(); action.run(); });
+    el.appendChild(b);
+  }
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(() => el.remove(), action ? 7000 : 4000);
 }
+const undoAction = { label: 'Undo', run: () => act(() => api('POST', '/api/undo'), r => r.undone ? 'Undone: ' + r.undone : 'Nothing to undo') };
 
 /** Runs an action, shows the result, refreshes everything. Returns the result or undefined on error. */
 async function act(action, success) {
@@ -81,14 +106,18 @@ const emptyState = (iconName, text) => `<div class="empty">${icon(iconName)}${es
 
 // ------------------------------------------------------------------ modal
 const modal = { onSubmit: null };
-function openModal({ title, fields = [], submit = 'Save', danger = false, text = '', onSubmit }) {
+let lastFocus = null;
+function openModal({ title, fields = [], submit = 'Save', danger = false, text = '', html = '', onSubmit }) {
   $('#modal-title').textContent = title;
-  const body = (text ? `<p class="confirm-text">${esc(text)}</p>` : '') + fields.map(fieldHtml).join('');
+  const body = (text ? `<p class="confirm-text">${esc(text)}</p>` : '') + html + fields.map(fieldHtml).join('');
   $('#modal-body').innerHTML = body + '<div class="form-error" id="modal-error" hidden></div>';
   const btn = $('#modal-submit');
   btn.textContent = submit;
   btn.className = 'btn ' + (danger ? 'danger' : 'primary');
   modal.onSubmit = onSubmit;
+  if ($('#modal').hidden) lastFocus = document.activeElement;
+  btn.hidden = !onSubmit;
+  $('#modal-form [data-close].btn').textContent = onSubmit ? 'Cancel' : 'Close';
   $('#modal').hidden = false;
   const first = $('#modal-body input:not([type=hidden]):not([disabled]), #modal-body select, #modal-body textarea');
   if (first) first.focus();
@@ -96,6 +125,7 @@ function openModal({ title, fields = [], submit = 'Save', danger = false, text =
 function closeModal() {
   $('#modal').hidden = true;
   modal.onSubmit = null;
+  if (lastFocus && lastFocus.focus) lastFocus.focus();   // return focus to the button that opened the dialog
 }
 function fieldHtml(f) {
   if (f.row) return `<div class="field-row">${f.row.map(fieldHtml).join('')}</div>`;
@@ -147,7 +177,18 @@ $('#modal-form').addEventListener('submit', async (e) => {
 });
 $$('[data-close]').forEach(b => b.addEventListener('click', closeModal));
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+document.addEventListener('keydown', (e) => {
+  if ($('#modal').hidden) return;
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key === 'Tab') {   // keep keyboard focus inside the open dialog
+    const items = $$('#modal button:not([disabled]):not([hidden]), #modal input:not([disabled]), #modal select:not([disabled]), #modal textarea:not([disabled]), #modal a[href]')
+      .filter(el => el.offsetParent !== null || el === document.activeElement || !('offsetParent' in el));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
 const confirmDialog = (title, text, label, run) =>
   openModal({ title, text, submit: label, danger: true, onSubmit: run });
 
@@ -163,7 +204,12 @@ const TITLES = {
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
-  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  state.view = name;
+  savePrefs();
+  $$('#nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === name);
+    if (b.dataset.view === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   const [t, s] = TITLES[name];
   $('#page-title').textContent = t;
@@ -207,12 +253,13 @@ async function refresh() {
   if (!state.roomDate) state.roomDate = health.today;
   $('#today').textContent = health.today;
   $('#store').textContent = health.store + ' database';
-  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors] = await Promise.all([
+  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors, sections, popular] = await Promise.all([
     api('GET', '/api/stats'), api('GET', '/api/books'), api('GET', '/api/members'), api('GET', '/api/loans'),
     api('GET', '/api/rooms'), api('GET', '/api/reservations?date=' + state.roomDate),
     api('GET', '/api/reservations?date=' + health.today), api('GET', '/api/activity'),
-    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors')]);
-  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity });
+    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors'), api('GET', '/api/stats/sections'),
+    api('GET', '/api/stats/popular?limit=5')]);
+  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity, sections, popular });
   renderDashboard();
   renderBooks();
   renderMembers();
@@ -261,6 +308,23 @@ function renderDashboard() {
       <span class="badge primary">${pad(r.startHour)}:00–${pad(r.endHour)}:00</span>
     </div>`).join('') : emptyState('calendar', 'No rooms booked today.');
   renderActivity(state.activity.slice(-6), $('#recent-activity'));
+  renderSectionChart();
+  $('#popular').innerHTML = state.popular.length
+    ? state.popular.map(p => `<li><span class="grow">${esc(p.title)}</span><span class="badge primary">${p.loans} loan${p.loans === 1 ? '' : 's'}</span></li>`).join('')
+    : `<li>${emptyState('book', 'No loans yet.')}</li>`;
+}
+
+function renderSectionChart() {
+  const max = Math.max(1, ...state.sections.map(s => s.books));
+  $('#section-chart').innerHTML = state.sections.length ? state.sections.map(s => `
+    <div class="bar-row" title="${esc(s.section)}: ${s.available} of ${s.books} books available">
+      <span class="bar-name">${esc(s.section)}</span>
+      <span class="bar-track" role="img" aria-label="${esc(s.section)}: ${s.available} of ${s.books} available">
+        <span class="bar-total" style="width:${s.books / max * 100}%"></span>
+        <span class="bar-avail" style="width:${s.available / max * 100}%"></span>
+      </span>
+      <span class="bar-value">${s.available}/${s.books}</span>
+    </div>`).join('') : emptyState('book', 'No books yet.');
 }
 $$('[data-quick]').forEach(b => b.addEventListener('click', () => ({
   loan: () => openNewLoan(), book: () => openBookForm(), member: () => openMemberForm(),
@@ -280,9 +344,12 @@ function renderActivity(lines, el) {
 const memberName = (id) => (state.members.find(m => m.id === id) || { name: id }).name;
 
 // ------------------------------------------------------------------ books
+const PAGE_SIZE = 12;
+state.bookPage = 1;
+const resetPage = () => { state.bookPage = 1; };
 function renderBooks() {
   const q = $('#book-search').value.trim().toLowerCase();
-  const section = $('#book-section').value;
+  const section = state.bookSection || '';
   const sections = [...new Set(state.books.map(b => b.section.split('/')[0]).filter(Boolean))].sort();
   const sel = $('#book-section');
   sel.innerHTML = '<option value="">All sections</option>' + sections.map(s => `<option ${s === section ? 'selected' : ''}>${esc(s)}</option>`).join('');
@@ -290,7 +357,28 @@ function renderBooks() {
     (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id).toLowerCase().includes(q)) &&
     (!section || b.section === section || b.section.startsWith(section + '/')) &&
     (!state.bookFilter || (state.bookFilter === 'available') === b.available));
-  $('#book-grid').innerHTML = list.length ? list.map(b => `
+  const sorters = {
+    title: (a, b) => a.title.localeCompare(b.title),
+    author: (a, b) => a.author.localeCompare(b.author),
+    year: (a, b) => a.year - b.year,
+    'year-desc': (a, b) => b.year - a.year,
+  };
+  const sorter = sorters[$('#book-sort').value];
+  if (sorter) list.sort(sorter);
+  const filtered = q || section || state.bookFilter;
+  $('#book-count').textContent = filtered
+    ? `Showing ${list.length} of ${state.books.length} books`
+    : `${state.books.length} books`;
+  $('#clear-book-filters').hidden = !filtered;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  state.bookPage = Math.min(state.bookPage, pages);
+  const page = list.slice((state.bookPage - 1) * PAGE_SIZE, state.bookPage * PAGE_SIZE);
+  $('#book-pager').innerHTML = pages > 1
+    ? `<button data-page="${state.bookPage - 1}" ${state.bookPage === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>`
+      + Array.from({ length: pages }, (_, i) => `<button data-page="${i + 1}" class="${i + 1 === state.bookPage ? 'on' : ''}">${i + 1}</button>`).join('')
+      + `<button data-page="${state.bookPage + 1}" ${state.bookPage === pages ? 'disabled' : ''} aria-label="Next page">›</button>`
+    : '';
+  $('#book-grid').innerHTML = page.length ? page.map(b => `
     <article class="book">
       <div class="cover" style="background:${gradient(b.title)}">
         <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
@@ -308,12 +396,31 @@ function renderBooks() {
       </div>
     </article>`).join('') : emptyState('book', 'No books match your filters.');
 }
-$('#book-search').addEventListener('input', renderBooks);
-$('#book-section').addEventListener('change', renderBooks);
+$('#book-search').addEventListener('input', () => { resetPage(); renderBooks(); });
+$('#book-section').addEventListener('change', (e) => { state.bookSection = e.target.value; resetPage(); renderBooks(); savePrefs(); });
+$('#book-sort').addEventListener('change', () => { resetPage(); renderBooks(); savePrefs(); });
+$('#book-pager').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-page]');
+  if (!b || b.disabled) return;
+  state.bookPage = Number(b.dataset.page);
+  renderBooks();
+  $('#view-books').scrollIntoView({ block: 'start' });
+});
+$('#clear-book-filters').addEventListener('click', () => {
+  $('#book-search').value = '';
+  $('#global-search').value = '';
+  $('#book-section').value = '';
+  state.bookSection = '';
+  state.bookFilter = '';
+  $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === ''));
+  renderBooks();
+});
 $$('#book-availability button').forEach(b => b.addEventListener('click', () => {
   state.bookFilter = b.dataset.filter;
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x === b));
+  resetPage();
   renderBooks();
+  savePrefs();
 }));
 $('#book-grid').addEventListener('click', (e) => {
   const t = e.target.closest('button');
@@ -369,13 +476,14 @@ function renderMembers() {
   $('#member-rows').innerHTML = list.length ? list.map(m => {
     const owes = Number(m.fineBalance) > 0;
     return `<tr>
-      <td><div class="person"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
-        <div><b>${esc(m.name)}</b><div class="sub">${esc(m.email)} · ${esc(m.id)}</div></div></div></td>
+      <td><button class="person person-btn" data-details="${esc(m.id)}" title="Show details and loan history"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
+        <div><b>${esc(m.name)}</b><div class="sub">${esc(m.email)} · ${esc(m.id)}</div></div></button></td>
       <td><span class="badge ${m.type === 'STAFF' ? 'primary' : 'info'}">${m.type === 'STAFF' ? 'Staff' : 'Student'}</span>${m.active ? '' : ' <span class="badge mute">Inactive</span>'}</td>
       <td>${m.activeLoans}</td>
       <td>${owes ? `<span class="badge bad">${esc(m.fineBalance)} owed</span>` : '<span class="badge ok">No fines</span>'}</td>
       <td><div class="actions">
         ${owes ? `<button class="btn small" data-pay="${esc(m.id)}">${icon('coin')}Pay</button>` : ''}
+        <button class="btn small" data-toggle-active="${esc(m.id)}" title="${m.active ? 'Block borrowing and room booking' : 'Allow borrowing again'}">${icon(m.active ? 'lock' : 'check')}${m.active ? 'Deactivate' : 'Activate'}</button>
         <button class="btn small" data-edit-member="${esc(m.id)}">${icon('edit')}Edit</button>
         <button class="btn small danger" data-delete-member="${esc(m.id)}">${icon('trash')}</button>
       </div></td></tr>`;
@@ -386,6 +494,7 @@ $$('#member-type button').forEach(b => b.addEventListener('click', () => {
   state.memberType = b.dataset.filter;
   $$('#member-type button').forEach(x => x.classList.toggle('on', x === b));
   renderMembers();
+  savePrefs();
 }));
 function openMemberForm(member) {
   openModal({
@@ -410,6 +519,12 @@ $('#member-rows').addEventListener('click', (e) => {
   const t = e.target.closest('button');
   if (!t) return;
   const find = (id) => state.members.find(m => m.id === id);
+  if (t.dataset.details) showMemberDetails(find(t.dataset.details));
+  if (t.dataset.toggleActive) {
+    const m = find(t.dataset.toggleActive);
+    act(() => api('PUT', `/api/members/${m.id}/active`, { active: !m.active }),
+      r => r.active ? `${r.name} can borrow again` : `${r.name} is deactivated — no new loans or room bookings`);
+  }
   if (t.dataset.editMember) openMemberForm(find(t.dataset.editMember));
   if (t.dataset.deleteMember) {
     const m = find(t.dataset.deleteMember);
@@ -426,6 +541,28 @@ $('#member-rows').addEventListener('click', (e) => {
   }
 });
 
+async function showMemberDetails(m) {
+  let history = [];
+  try { history = await api('GET', `/api/members/${m.id}/loans`); } catch (e) { toast(e.message, true); return; }
+  const rows = history.length ? history.map(l => `
+    <div class="row-item">
+      <div class="grow"><div class="row-title">${esc(l.bookTitle)}</div>
+        <div class="sub">${esc(l.createdOn)}${l.dueDate ? ' · due ' + esc(l.dueDate) : ''}${l.returnedOn ? ' · returned ' + esc(l.returnedOn) : ''}</div></div>
+      ${Number(l.fine) > 0 ? `<span class="badge warn">${esc(l.fine)}</span>` : ''}
+      <span class="badge ${STATE_BADGE[l.state]}">${l.state[0] + l.state.slice(1).toLowerCase()}</span>
+    </div>`).join('') : emptyState('swap', 'No loans yet.');
+  openModal({
+    title: m.name,
+    html: `<div class="member-head">
+        <div class="avatar big" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
+        <div><div>${esc(m.email)}</div><div class="sub">${esc(m.id)} · ${m.type === 'STAFF' ? 'Staff' : 'Student'} · ${m.active ? 'Active' : 'Inactive'}</div></div>
+        <span class="badge ${Number(m.fineBalance) > 0 ? 'bad' : 'ok'}">${Number(m.fineBalance) > 0 ? m.fineBalance + ' owed' : 'No fines'}</span>
+      </div>
+      <h4 class="section-label">Loan history (${history.length})</h4>
+      <div class="history">${rows}</div>`,
+  });
+}
+
 // ------------------------------------------------------------------ loans
 const STATE_BADGE = { RESERVED: 'info', BORROWED: 'primary', OVERDUE: 'bad', RETURNED: 'ok', CANCELLED: 'mute' };
 function renderLoans() {
@@ -434,7 +571,9 @@ function renderLoans() {
     const n = s ? state.loans.filter(l => l.state === s).length : state.loans.length;
     return `<button data-filter="${s}" class="${s === state.loanState ? 'on' : ''}">${s ? s[0] + s.slice(1).toLowerCase() : 'All'} <span class="count">${n}</span></button>`;
   }).join('');
-  const list = state.loans.filter(l => !state.loanState || l.state === state.loanState);
+  const q = $('#loan-search').value.trim().toLowerCase();
+  const list = state.loans.filter(l => (!state.loanState || l.state === state.loanState) &&
+    (!q || [l.bookTitle, l.bookId, l.memberName, l.memberId, l.id].join(' ').toLowerCase().includes(q)));
   $('#loan-rows').innerHTML = list.length ? list.map(l => {
     const buttons = [];
     if (l.state === 'RESERVED') buttons.push(['pickup', 'Pick up', ''], ['cancel', 'Cancel', 'danger']);
@@ -443,7 +582,8 @@ function renderLoans() {
     const due = l.dueDate
       ? `${esc(l.dueDate)}${l.daysLate > 0 ? ` <span class="badge bad">${l.daysLate} d late</span>` : ''}${l.renewals ? ' <span class="badge mute">renewed</span>' : ''}`
       : '<span class="muted">—</span>';
-    return `<tr>
+    const late = l.state === 'OVERDUE' || l.daysLate > 0;
+    return `<tr class="${late ? 'row-late' : ''}">
       <td><div class="person"><div class="avatar" style="background:${gradient(l.bookTitle)}">${esc(initials(l.bookTitle))}</div>
         <div><b>${esc(l.bookTitle)}</b><div class="sub">${esc(l.bookId)} · ${esc(l.id)}</div></div></div></td>
       <td>${esc(l.memberName)}<div class="sub">${esc(l.memberId)}</div></td>
@@ -454,16 +594,25 @@ function renderLoans() {
     </tr>`;
   }).join('') : `<tr><td colspan="6">${emptyState('swap', 'No loans here.')}</td></tr>`;
 }
+$('#loan-search').addEventListener('input', renderLoans);
 $('#loan-state').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   state.loanState = b.dataset.filter;
   renderLoans();
+  savePrefs();
 });
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-loan]');
   if (!t) return;
   const action = t.dataset.action;
+  if (action === 'return') {
+    act(() => api('POST', `/api/loans/${t.dataset.loan}/return`)).then(l => {
+      if (l) toast(Number(l.fine) > 0 ? `Returned late — fine of ${l.fine} charged` : 'Returned on time', false,
+        { label: 'Receipt', run: () => showReceipt(l) });
+    });
+    return;
+  }
   act(() => api('POST', `/api/loans/${t.dataset.loan}/${action}`), l => ({
     pickup: `${l.bookTitle} picked up, due ${l.dueDate}`,
     renew: `Renewed — now due ${l.dueDate}`,
@@ -490,6 +639,28 @@ function openNewLoan(memberId, bookId) {
   });
 }
 $('#open-new-loan').addEventListener('click', () => openNewLoan());
+function showReceipt(l) {
+  const late = Number(l.fine) > 0;
+  openModal({
+    title: 'Return receipt',
+    submit: 'Print',
+    html: `<div class="receipt">
+      <div class="receipt-head"><b>Campus Library</b><span>${esc(l.returnedOn || state.today)}</span></div>
+      <dl>
+        <dt>Receipt for loan</dt><dd>${esc(l.id)}</dd>
+        <dt>Book</dt><dd>${esc(l.bookTitle)} (${esc(l.bookId)})</dd>
+        <dt>Member</dt><dd>${esc(l.memberName)} (${esc(l.memberId)})</dd>
+        <dt>Borrowed</dt><dd>${esc(l.borrowedOn || '—')}</dd>
+        <dt>Due</dt><dd>${esc(l.dueDate || '—')}</dd>
+        <dt>Returned</dt><dd>${esc(l.returnedOn || '—')}</dd>
+      </dl>
+      <div class="receipt-total ${late ? 'late' : ''}"><span>${late ? 'Late fine' : 'No fine'}</span><b>${esc(l.fine)}</b></div>
+      <p class="sub">Thank you for returning your book.</p>
+    </div>`,
+    onSubmit: async () => { window.print(); },
+  });
+}
+
 const runOverdueScan = () => act(() => api('POST', '/api/loans/overdue-scan'),
   list => list.length ? `${list.length} loan(s) flagged overdue — notices sent` : 'No new overdue loans');
 $('#scan-overdue').addEventListener('click', runOverdueScan);
@@ -526,7 +697,7 @@ $('#schedule').addEventListener('click', (e) => {
   if (!t) return;
   const r = state.reservations.find(x => x.id === t.dataset.cancelRoom);
   confirmDialog('Cancel booking?', `${r.roomName}, ${r.date} ${pad(r.startHour)}:00–${pad(r.endHour)}:00 for ${memberName(r.memberId)}. You can undo this.`, 'Cancel booking',
-    async () => { await api('DELETE', '/api/reservations/' + r.id); return 'Booking cancelled — use Undo to bring it back'; });
+    async () => { await api('DELETE', '/api/reservations/' + r.id); toast('Booking cancelled', false, undoAction); });
 });
 function openBookRoom() {
   openModal({
@@ -555,6 +726,55 @@ $('#open-book-room').addEventListener('click', openBookRoom);
 $('#undo').addEventListener('click', () =>
   act(() => api('POST', '/api/undo'), r => r.undone ? 'Undone: ' + r.undone : 'Nothing to undo'));
 
+// ------------------------------------------------------------------ remembered filters
+const PREFS_KEY = 'campus-library-prefs';
+function savePrefs() {
+  const prefs = { view: state.view, bookSort: $('#book-sort').value, bookFilter: state.bookFilter,
+    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* storage unavailable */ }
+}
+function restorePrefs() {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (e) { p = {}; }
+  state.bookFilter = p.bookFilter || '';
+  state.bookSection = p.bookSection || '';
+  state.memberType = p.memberType || '';
+  state.loanState = p.loanState || '';
+  $('#book-sort').value = p.bookSort || '';
+  $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.bookFilter));
+  $$('#member-type button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.memberType));
+  setView(TITLES[p.view] ? p.view : 'dashboard');
+}
+
+// ------------------------------------------------------------------ keyboard shortcuts
+const SHORTCUTS = [
+  ['/', 'Search books', () => { $('#global-search').focus(); }],
+  ['n', 'New loan', () => openNewLoan()],
+  ['b', 'Add book', () => openBookForm()],
+  ['m', 'Register member', () => openMemberForm()],
+  ['r', 'Book a room', () => openBookRoom()],
+  ['1', 'Dashboard', () => setView('dashboard')],
+  ['2', 'Catalogue', () => setView('books')],
+  ['3', 'Members', () => setView('members')],
+  ['4', 'Loans', () => setView('loans')],
+  ['5', 'Study rooms', () => setView('rooms')],
+  ['6', 'Activity', () => setView('activity')],
+  ['?', 'Show this help', () => showShortcuts()],
+];
+function showShortcuts() {
+  openModal({ title: 'Keyboard shortcuts', html: `<div class="shortcuts">${SHORTCUTS.map(([k, label]) =>
+    `<div><kbd>${esc(k)}</kbd><span>${esc(label)}</span></div>`).join('')}</div>` });
+}
+$('#shortcuts-btn').addEventListener('click', showShortcuts);
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !$('#modal').hidden) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (['input', 'select', 'textarea'].includes(tag)) return;
+  const hit = SHORTCUTS.find(([k]) => k === e.key);
+  if (hit) { e.preventDefault(); hit[2](); }
+});
+
 // ------------------------------------------------------------------ start
+restorePrefs();
 paintIcons();
 refresh().catch(e => toast('Cannot reach the server: ' + e.message, true));

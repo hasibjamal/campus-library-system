@@ -1,0 +1,338 @@
+// Website tests: the real index.html and app.js run in jsdom (a browser simulation)
+// against an in-memory stand-in for the REST API with the same JSON shapes.
+// Run: cd web-tests && npm install && npm test
+'use strict';
+
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const PUB = path.join(__dirname, '..', 'src', 'main', 'resources', 'public') + path.sep;
+const html = fs.readFileSync(PUB + 'index.html', 'utf8').replace('<script src="/app.js"></script>', '').replace(/<link[^>]+fonts[^>]+>/g, '');
+const appJs = fs.readFileSync(PUB + 'app.js', 'utf8');
+
+// ---- stand-in API with the same JSON shapes as ApiServer ----
+let today = '2026-09-01', seq = 1000;
+const books = [{ id: 'B-1', title: 'Design Patterns', author: 'Gamma', year: 1994, section: 'Science/Computing' },
+               { id: 'B-2', title: 'Sapiens', author: 'Harari', year: 2011, section: 'Humanities' }];
+const members = [{ id: 'M-1', name: 'Aigerim', email: 'a@campus.edu', type: 'STUDENT', active: true, fineBalance: '0.00' }];
+const loans = [], res = [], undo = [], log = [];
+const holds = id => loans.some(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
+const bookView = b => ({ ...b, available: !holds(b.id) });
+const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m.id && ['RESERVED','BORROWED','OVERDUE'].includes(l.state)).length });
+const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
+const calls = [];
+let m0;
+function handle(method, path, body) {
+  calls.push(method + ' ' + path);
+  const [p, q] = path.split('?');
+  const json = (status, data) => ({ status, data });
+  if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
+  if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
+     borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
+     overdue: loans.filter(l => l.state === 'OVERDUE').length, dueSoon: 0, finesOwed: members.reduce((a, m) => a + Number(m.fineBalance), 0).toFixed(2),
+     roomBookingsToday: res.filter(r => r.date === today).length, rooms: 2 });
+  if (p === '/api/stats/sections') { const m = {}; books.forEach(b => { const t = b.section.split('/')[0] || '(root)'; m[t] = m[t] || { section: t, books: 0, available: 0 }; m[t].books++; if (!holds(b.id)) m[t].available++; }); return json(200, Object.values(m)); }
+  if (p === '/api/stats/popular') { const c = {}; loans.filter(l => l.state !== 'CANCELLED').forEach(l => c[l.bookId] = (c[l.bookId] || 0) + 1); return json(200, Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ bookId: id, title: (books.find(b => b.id === id) || {}).title, loans: n }))); }
+  if ((m0 = p.match(/^\/api\/members\/(M-\d+)\/loans$/))) return json(200, loans.filter(l => l.memberId === m0[1]).map(loanView));
+  if ((m0 = p.match(/^\/api\/members\/(M-\d+)\/active$/))) { const x = members.find(y => y.id === m0[1]); x.active = body.active; return json(200, memberView(x)); }
+  if (p === '/api/catalogue/authors') return json(200, { Gamma: ['Design Patterns'], Harari: ['Sapiens'] });
+  if (p === '/api/books' && method === 'GET') {
+    const n = new URLSearchParams(q || '').get('q');
+    return json(200, books.filter(b => !n || (b.title + b.author).toLowerCase().includes(n.toLowerCase())).map(bookView));
+  }
+  if (p === '/api/books' && method === 'POST') { const b = { id: 'B-' + seq++, ...body }; books.push(b); return json(201, bookView(b)); }
+  let m;
+  if ((m = p.match(/^\/api\/books\/(B-\d+)$/))) {
+    const b = books.find(x => x.id === m[1]);
+    if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year }); return json(200, bookView(b)); }
+    if (method === 'DELETE') { if (holds(b.id)) return json(409, { error: 'Book is on loan' }); books.splice(books.indexOf(b), 1); return json(204); }
+  }
+  if (p === '/api/books/import') return json(200, { imported: 1, errors: ['line 3: expected 4 fields but found 1'] });
+  if (p === '/api/members' && method === 'GET') return json(200, members.map(memberView));
+  if (p === '/api/members' && method === 'POST') { const x = { id: 'M-' + seq++, name: body.name, email: body.email, type: body.type, active: true, fineBalance: '0.00' }; members.push(x); return json(201, memberView(x)); }
+  if ((m = p.match(/^\/api\/members\/(M-\d+)$/))) {
+    const x = members.find(y => y.id === m[1]);
+    if (method === 'PUT') { x.name = body.name; x.email = body.email; return json(200, memberView(x)); }
+    if (method === 'DELETE') { members.splice(members.indexOf(x), 1); return json(204); }
+  }
+  if ((m = p.match(/^\/api\/members\/(M-\d+)\/payments$/))) { const x = members.find(y => y.id === m[1]); const paid = x.fineBalance; x.fineBalance = '0.00'; return json(200, { paid, member: memberView(x) }); }
+  if (p === '/api/loans' && method === 'GET') return json(200, loans.map(loanView).reverse());
+  if (p === '/api/loans' && method === 'POST') {
+    if (holds(body.bookId)) return json(409, { error: 'Book ' + body.bookId + ' is already on loan or reserved' });
+    const l = { id: 'L-' + seq++, bookId: body.bookId, memberId: body.memberId, state: body.reserveOnly ? 'RESERVED' : 'BORROWED',
+      dueDate: body.reserveOnly ? null : '2026-09-15', fine: '0.00', renewals: 0 };
+    loans.push(l); log.push(today + ' ' + l.state + ' loan=' + l.id); return json(201, loanView(l));
+  }
+  if ((m = p.match(/^\/api\/loans\/(L-\d+)\/(\w+)$/))) {
+    const l = loans.find(x => x.id === m[1]);
+    if (m[2] === 'pickup') { l.state = 'BORROWED'; l.dueDate = '2026-09-15'; }
+    if (m[2] === 'renew') { if (l.renewals) return json(409, { error: 'Loan ' + l.id + ' was already renewed 1 time(s)' }); l.renewals = 1; l.dueDate = '2026-09-29'; }
+    if (m[2] === 'return') { l.state = 'RETURNED'; l.fine = '3.00'; members.find(x => x.id === l.memberId).fineBalance = '3.00'; }
+    if (m[2] === 'cancel') l.state = 'CANCELLED';
+    log.push(today + ' ' + m[2].toUpperCase() + ' loan=' + l.id);
+    return json(200, loanView(l));
+  }
+  if (p === '/api/loans/overdue-scan') return json(200, []);
+  if (p === '/api/rooms') return json(200, [{ id: 'RM-1', name: 'Study Room A', capacity: 4, staffOnly: false }, { id: 'RM-3', name: 'Faculty Seminar Room', capacity: 20, staffOnly: true }]);
+  if (p === '/api/reservations' && method === 'GET') { const d = new URLSearchParams(q || '').get('date'); return json(200, res.filter(r => r.date === d)); }
+  if (p === '/api/reservations' && method === 'POST') {
+    if (body.roomId === 'RM-3') return json(403, { error: 'Room Faculty Seminar Room is for staff only' });
+    const r = { id: 'R-' + seq++, roomId: body.roomId, roomName: 'Study Room A', memberId: body.memberId, date: body.date, startHour: body.from, endHour: body.to, purpose: body.purpose };
+    res.push(r); undo.push(['reserve', r]); return json(201, r);
+  }
+  if ((m = p.match(/^\/api\/reservations\/(R-\d+)$/))) { const i = res.findIndex(r => r.id === m[1]); undo.push(['cancel', res[i]]); res.splice(i, 1); return json(204); }
+  if (p === '/api/undo' && method === 'POST') {
+    const last = undo.pop(); if (!last) return json(200, { undone: '' });
+    if (last[0] === 'cancel') res.push(last[1]); else res.splice(res.indexOf(last[1]), 1);
+    return json(200, { undone: last[0] + ' ' + last[1].id });
+  }
+  if (p === '/api/activity') return json(200, log);
+  if (p === '/api/catalogue/tree') return { status: 200, text: '[Catalogue] (2 books)\n' };
+  if (p === '/api/clock/advance') { today = '2026-09-08'; return json(200, { today }); }
+  return json(404, { error: 'No route ' + method + ' ' + p });
+}
+function fakeFetch(path, opts = {}) {
+  const method = opts.method || 'GET';
+  const body = opts.body ? (opts.headers['Content-Type'] === 'application/json' ? JSON.parse(opts.body) : opts.body) : undefined;
+  const r = handle(method, path, body);
+  return Promise.resolve({
+    ok: r.status < 400, status: r.status, statusText: String(r.status),
+    headers: { get: () => (r.text !== undefined ? 'text/plain' : 'application/json') },
+    json: async () => r.data, text: async () => r.text,
+  });
+}
+
+
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost:7070/' });
+const w = dom.window;
+w.fetch = fakeFetch;
+w.matchMedia = () => ({ matches: false });
+const errors = [];
+w.addEventListener('error', e => errors.push(e.message));
+w.eval(appJs);
+const $ = s => w.document.querySelector(s);
+const $$ = s => [...w.document.querySelectorAll(s)];
+const tick = () => new Promise(r => setTimeout(r, 40));
+const lastToast = () => { const t = $$('.toast'); return t.length ? t[t.length - 1].textContent + (t[t.length - 1].classList.contains('error') ? ' [ERROR]' : '') : ''; };
+const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const submitModal = () => $('#modal-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true }));
+const setField = (name, v) => { const el = $(`#modal-body [name="${name}"]`); if (el.type === 'checkbox') el.checked = v; else el.value = v; };
+const results = [];
+const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
+
+(async () => {
+  await tick(); await tick();
+  check('dashboard KPIs', $$('.kpi').length === 6 && $('#kpis').textContent.includes('Books in catalogue'));
+  check('icons painted', $('#nav [data-icon="grid"] svg') !== null);
+  check('store label', $('#store').textContent === 'sqlite database');
+  check('empty attention', $('#attention').textContent.includes('Nothing overdue'));
+
+  // navigation
+  click($('#nav [data-view="books"]'));
+  check('nav to catalogue', $('#view-books').classList.contains('active') && $('#page-title').textContent === 'Catalogue');
+  check('book cards', $$('.book').length === 2 && $('#book-grid').textContent.includes('Available'));
+  check('section filter options', $('#book-section').options.length === 3);
+
+  // add book via modal
+  click($('#open-add-book'));
+  check('modal open', !$('#modal').hidden && $('#modal-title').textContent === 'Add a book');
+  submitModal(); await tick();
+  check('required validation', !$('#modal-error').hidden && $('#modal-error').textContent.includes('Section'));
+  setField('section', 'Art/Painting'); setField('title', 'Ways of Seeing'); setField('author', 'John Berger'); setField('year', '1972');
+  submitModal(); await tick(); await tick();
+  check('book added: ' + lastToast(), $('#modal').hidden && lastToast().includes('Added Ways of Seeing') && $$('.book').length === 3);
+  // edit
+  click($('[data-edit-book="B-1000"]'));
+  check('edit prefilled', $('#modal-body [name="title"]').value === 'Ways of Seeing' && $('#modal-body [name="section"]').disabled);
+  setField('year', '1973'); submitModal(); await tick(); await tick();
+  check('book updated', lastToast().includes('Updated') && $('#book-grid').textContent.includes('1973'));
+  // filter + search
+  $('#book-search').value = 'harari'; $('#book-search').dispatchEvent(new w.Event('input')); 
+  check('search', $$('.book').length === 1);
+  $('#book-search').value = ''; $('#book-search').dispatchEvent(new w.Event('input'));
+  $('#book-section').value = 'Art'; $('#book-section').dispatchEvent(new w.Event('change'));
+  check('section filter', $$('.book').length === 1);
+  $('#book-section').value = ''; $('#book-section').dispatchEvent(new w.Event('change'));
+  // delete via confirm
+  click($('[data-delete-book="B-1000"]'));
+  check('confirm modal', $('#modal-title').textContent === 'Delete book?' && $('#modal-submit').classList.contains('danger'));
+  submitModal(); await tick(); await tick();
+  check('book deleted', lastToast().includes('Deleted Ways of Seeing') && $$('.book').length === 2);
+  // import
+  click($('#open-import')); setField('body', 's,t,a,y\nArt,SPQR,Beard,2015\nbad'); submitModal(); await tick(); await tick();
+  check('import: ' + lastToast(), lastToast().includes('Imported 1'));
+
+  // members
+  click($('#nav [data-view="members"]'));
+  click($('#open-add-member')); setField('name', 'Nur Ali'); setField('email', 'nur@campus.edu'); setField('type', 'STAFF');
+  submitModal(); await tick(); await tick();
+  check('member registered: ' + lastToast(), lastToast().includes('Registered Nur Ali') && $('#member-rows').textContent.includes('Nur Ali'));
+  click($$('#member-type button')[2]);
+  check('type filter staff', $('#member-rows').textContent.includes('Nur Ali') && !$('#member-rows').textContent.includes('Aigerim'));
+  click($$('#member-type button')[0]);
+  const nid = members[1].id;
+  click($(`[data-edit-member="${nid}"]`)); setField('name', 'Nur Alieva'); submitModal(); await tick(); await tick();
+  check('member updated', lastToast().includes('Updated Nur Alieva'));
+
+  // lend from book card
+  click($('#nav [data-view="books"]'));
+  click($('[data-borrow="B-1"]'));
+  check('loan modal preselects book', $('#modal-body [name="bookId"]').value === 'B-1');
+  setField('memberId', 'M-1'); submitModal(); await tick(); await tick();
+  check('loan created: ' + lastToast(), lastToast().includes('lent to Aigerim'));
+  check('card shows on loan', $('#book-grid').textContent.includes('On loan'));
+  const lid = loans[0].id;
+  click($('#nav [data-view="loans"]'));
+  check('loan chips with counts', $('#loan-state').textContent.includes('Borrowed 1'));
+  click($(`[data-loan="${lid}"][data-action="renew"]`)); await tick(); await tick();
+  check('renew: ' + lastToast(), lastToast().includes('now due 2026-09-29'));
+  click($(`[data-loan="${lid}"][data-action="renew"]`)); await tick(); await tick();
+  check('renew refused', lastToast().includes('already renewed') && lastToast().includes('[ERROR]'));
+  click($(`[data-loan="${lid}"][data-action="return"]`)); await tick(); await tick();
+  check('return with fine: ' + lastToast(), lastToast().includes('fine of 3.00'));
+  click($$('#loan-state button')[4]);
+  check('filter returned', $('#loan-rows').textContent.includes('Returned'));
+  check('KPI fines', $('#kpis').textContent.includes('3.00'));
+  // pay
+  click($('#nav [data-view="members"]'));
+  click($('[data-pay="M-1"]'));
+  check('pay modal', $('#modal-title').textContent === 'Pay fine' && $('#modal-body [name="amount"]').value === '3.00');
+  submitModal(); await tick(); await tick();
+  check('paid: ' + lastToast(), lastToast().includes('Payment of 3.00'));
+
+  // rooms
+  click($('#nav [data-view="rooms"]'));
+  check('schedule rows', $$('.sched-row').length === 2 && $('#schedule').textContent.includes('staff only'));
+  click($('#open-book-room')); setField('memberId', 'M-1'); setField('roomId', 'RM-3'); submitModal(); await tick(); await tick();
+  check('proxy refusal shown in modal', !$('#modal').hidden && $('#modal-error').textContent.includes('staff only'));
+  setField('roomId', 'RM-1'); setField('purpose', 'exam prep'); submitModal(); await tick(); await tick();
+  check('room booked: ' + lastToast(), lastToast().includes('Booked Study Room A') && $$('.slot').length === 1);
+  check('dashboard today rooms', $('#today-rooms').textContent.includes('exam prep'));
+  click($('.slot')); submitModal(); await tick(); await tick();
+  check('booking cancelled', $$('.slot').length === 0);
+  click($('#undo')); await tick(); await tick();
+  check('undo: ' + lastToast(), lastToast().includes('Undone') && $$('.slot').length === 1);
+  click($('#day-next')); await tick(); await tick();
+  check('next day empty', $('#room-date').value === '2026-09-02' && $$('.slot').length === 0);
+
+  // clock, theme, activity, global search
+  click($('[data-advance="7"]')); await tick(); await tick();
+  check('clock', $('#today').textContent === '2026-09-08');
+  click($('#theme-toggle'));
+  check('dark mode', w.document.documentElement.dataset.theme === 'dark');
+  check('activity timeline', $$('#activity li').length >= 3 && $('#authors').textContent.includes('Gamma'));
+  $('#global-search').value = 'sapiens'; $('#global-search').dispatchEvent(new w.Event('input'));
+  check('global search', $('#view-books').classList.contains('active') && $$('.book').length === 1);
+  check('escape closes modal', (() => { click($('#open-add-book')); w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' })); return $('#modal').hidden; })());
+  // sort menu
+  click($('#nav [data-view="books"]'));
+  $('#global-search').value = ''; $('#book-search').value = ''; $('#book-search').dispatchEvent(new w.Event('input'));
+  $('#book-sort').value = 'title'; $('#book-sort').dispatchEvent(new w.Event('change'));
+  check('sort by title', $$('.book-title')[0].textContent <= $$('.book-title')[1].textContent);
+  $('#book-sort').value = 'year-desc'; $('#book-sort').dispatchEvent(new w.Event('change'));
+  check('sort newest first', $$('.book-title')[0].textContent === 'Sapiens');
+  $('#book-sort').value = ''; $('#book-sort').dispatchEvent(new w.Event('change'));
+  // result count and clear filters
+  check('count without filters', /^\d+ books$/.test($('#book-count').textContent) && $('#clear-book-filters').hidden);
+  $('#book-search').value = 'sapiens'; $('#book-search').dispatchEvent(new w.Event('input'));
+  check('count with filter', $('#book-count').textContent.startsWith('Showing 1 of') && !$('#clear-book-filters').hidden);
+  click($('#clear-book-filters'));
+  check('clear filters', $('#book-search').value === '' && $('#clear-book-filters').hidden && $$('.book').length === books.length);
+  // pagination: add books until there are more than 12
+  for (let i = 0; i < 14; i++) books.push({ id: 'B-9' + i, title: 'Extra ' + i, author: 'A', year: 2000 + i, section: 'Extra' });
+  click($('#undo')); await tick(); await tick();
+  check('pager appears', $$('#book-pager button').length > 2 && $$('.book').length === 12);
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  click($('#book-pager button[data-page="2"]'));
+  check('page 2', $$('.book').length === books.length - 12 && $('#book-pager .on').textContent === '2');
+  $('#book-search').value = 'extra 1'; $('#book-search').dispatchEvent(new w.Event('input'));
+  check('filter resets page', $('#book-pager').innerHTML === '' && $$('.book').length >= 1);
+  click($('#clear-book-filters'));
+  books.splice(books.findIndex(b => b.id === 'B-90'), 14);
+  click($('#undo')); await tick(); await tick();
+  // remembered filters
+  click($('#nav [data-view="members"]'));
+  click($$('#member-type button')[1]);
+  const saved = JSON.parse(w.localStorage.getItem('campus-library-prefs'));
+  check('prefs saved', saved.view === 'members' && saved.memberType === 'STUDENT');
+  click($$('#member-type button')[0]);
+  // member details with loan history
+  click($('#nav [data-view="members"]'));
+  click($('[data-details="M-1"]')); await tick(); await tick();
+  check('member details open', !$('#modal').hidden && $('#modal-title').textContent.startsWith('Aigerim') && $('#modal-submit').hidden);
+  check('history listed', $('#modal-body').textContent.includes('Loan history (') && $('#modal-body').textContent.includes('Design Patterns'));
+  check('close label', $('#modal-form [data-close].btn').textContent === 'Close');
+  click($('#modal-form [data-close].btn'));
+  check('details closed', $('#modal').hidden);
+  click($('#open-add-member'));
+  check('form modal restores submit', !$('#modal-submit').hidden && $('#modal-form [data-close].btn').textContent === 'Cancel');
+  click($('#modal-form [data-close].btn'));
+  // activate / deactivate
+  click($('[data-toggle-active="M-1"]')); await tick(); await tick();
+  check('deactivated: ' + lastToast(), lastToast().includes('deactivated') && $('#member-rows').textContent.includes('Inactive'));
+  click($('[data-toggle-active="M-1"]')); await tick(); await tick();
+  check('reactivated', lastToast().includes('can borrow again') && !$('#member-rows').textContent.includes('Inactive'));
+  // export links
+  check('export links', $('#export-books').getAttribute('href') === '/api/export/books.csv' && $('#export-loans').hasAttribute('download') && $('#export-books svg') !== null);
+  // section chart
+  click($('#nav [data-view="dashboard"]'));
+  check('section chart', $$('#section-chart .bar-row').length >= 2 && /\d+\/\d+/.test($('#section-chart .bar-value').textContent));
+  // most borrowed
+  check('popular list', $$('#popular li').length >= 1 && $('#popular').textContent.includes('loan'));
+  // keyboard shortcuts
+  const key = (k) => w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key('2'); check('shortcut 2 = catalogue', $('#view-books').classList.contains('active'));
+  key('?'); check('shortcut help', !$('#modal').hidden && $('#modal-title').textContent === 'Keyboard shortcuts' && $$('#modal-body kbd').length === 12);
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  key('b'); check('shortcut b = add book', $('#modal-title').textContent === 'Add a book');
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  key('1'); check('shortcut 1 = dashboard', $('#view-dashboard').classList.contains('active'));
+  // loading bar hides when idle
+  check('loading bar idle', $('#loading').hidden);
+  // undo inside the toast
+  click($('#nav [data-view="rooms"]'));
+  click($('#day-today')); await tick(); await tick();
+  click($('#open-book-room')); setField('memberId', 'M-1'); setField('roomId', 'RM-1'); setField('from', '15'); setField('to', '16');
+  submitModal(); await tick(); await tick(); await tick();
+  const before = $$('.slot').length;
+  click($$('.slot')[before - 1]); submitModal(); await tick(); await tick();
+  const undoBtn = $$('.toast-action').pop();
+  check('toast has Undo', !!undoBtn && $$('.slot').length === before - 1);
+  click(undoBtn); await tick(); await tick();
+  check('toast Undo restores', $$('.slot').length === before && lastToast().includes('Undone'));
+  // return receipt
+  click($('#nav [data-view="loans"]'));
+  click($$('#loan-state button')[0]);
+  const lf2 = $('#open-new-loan'); click(lf2); setField('memberId', 'M-1'); setField('bookId', 'B-2'); submitModal(); await tick(); await tick();
+  const newLoan = loans[loans.length - 1].id;
+  click($(`[data-loan="${newLoan}"][data-action="return"]`)); await tick(); await tick(); await tick();
+  const rbtn = $$('.toast-action').pop();
+  check('receipt offered', rbtn && rbtn.textContent === 'Receipt');
+  let printed = false; w.print = () => { printed = true; };
+  click(rbtn);
+  check('receipt shown', $('#modal-title').textContent === 'Return receipt' && $('#modal-body').textContent.includes(newLoan) && $('#modal-submit').textContent === 'Print');
+  submitModal(); await tick(); await tick();
+  check('receipt printed', printed && $('#modal').hidden);
+  // loan search
+  $('#loan-search').value = 'sapiens'; $('#loan-search').dispatchEvent(new w.Event('input'));
+  check('loan search', $$('#loan-rows tr').length >= 1 && !$('#loan-rows').textContent.includes('Design Patterns'));
+  $('#loan-search').value = ''; $('#loan-search').dispatchEvent(new w.Event('input'));
+  // accessibility
+  click($('#nav [data-view="members"]'));
+  check('aria-current on nav', $('#nav [data-view="members"]').getAttribute('aria-current') === 'page' && !$('#nav [data-view="books"]').hasAttribute('aria-current'));
+  const opener = $('#open-add-member'); opener.focus(); click(opener);
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  check('focus returns to opener', w.document.activeElement === opener);
+  // overdue rows highlighted
+  loans.push({ id: 'L-777', bookId: 'B-1', memberId: 'M-1', state: 'OVERDUE', dueDate: '2026-08-20', fine: '0.00', renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
+  check('overdue row tinted', $$('#loan-rows tr.row-late').length >= 1);
+  loans.pop(); click($('#undo')); await tick(); await tick();
+
+  check('no script errors ' + JSON.stringify(errors), errors.length === 0);
+  console.log(results.join('\n'));
+  const failed = results.filter(r => r.startsWith('FAIL')).length;
+  console.log(failed + ' failed of ' + results.length);
+  process.exit(failed ? 1 : 0);
+})();

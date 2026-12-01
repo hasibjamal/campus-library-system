@@ -73,7 +73,9 @@ class ApiServerTest {
         assertTrue(home.has("<title>Campus Library</title>"));
         assertEquals(200, get("/app.js").status());
         assertEquals(200, get("/styles.css").status());
+        assertEquals(200, get("/favicon.svg").status());
         Res health = get("/api/health");
+        assertTrue(health.has("\"version\":\"" + ApiServer.VERSION + "\"") && health.has("\"uptimeSeconds\":") && health.has("\"startedAt\":"));
         assertTrue(health.has("\"status\":\"ok\"") && health.has("\"store\":\"memory\"") && health.has("2026-09-01"));
     }
 
@@ -212,5 +214,103 @@ class ApiServerTest {
         assertTrue(get("/api/members").has("Persisted Reader"));
         assertTrue(get("/api/loans").has("\"bookId\":\"B-6\""));
         assertTrue(get("/api/books/B-6").has("\"available\":false"));
+    }
+
+    @Test
+    void booksCanBeSortedAndFilteredByAvailability() throws Exception {
+        String byTitle = get("/api/books?sort=title").body();
+        assertTrue(byTitle.indexOf("Clean Architecture") < byTitle.indexOf("Sapiens"));
+        String byYearDesc = get("/api/books?sort=year&order=desc").body();
+        assertTrue(byYearDesc.indexOf("\"title\":\"Head First Design Patterns\"") < byYearDesc.indexOf("\"title\":\"Design Patterns\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertTrue(!get("/api/books?available=true").has("\"id\":\"B-1\""));
+        assertTrue(get("/api/books?available=false").has("\"id\":\"B-1\""));
+        assertEquals(400, get("/api/books?sort=colour").status());
+    }
+
+    @Test
+    void memberLoanHistory() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\",\"reserveOnly\":true}");
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-5\"}");
+        Res history = get("/api/members/M-2/loans");
+        assertEquals(200, history.status());
+        assertTrue(history.has("\"bookId\":\"B-1\"") && history.has("\"bookId\":\"B-4\"") && !history.has("B-5"));
+        assertEquals(404, get("/api/members/M-404/loans").status());
+    }
+
+    @Test
+    void membersCanBeSearchedAndFilteredByType() throws Exception {
+        assertTrue(get("/api/members?q=aigerim").has("Aigerim") && !get("/api/members?q=aigerim").has("Petrova"));
+        Res staff = get("/api/members?type=staff");
+        assertTrue(staff.has("Petrova") && !staff.has("Aigerim"));
+        assertEquals("[]", get("/api/members?q=nobody").body());
+    }
+
+    @Test
+    void booksAndLoansExportAsCsv() throws Exception {
+        post("/api/books", "{\"section\":\"Art\",\"title\":\"Patterns, \\\"2nd\\\" ed\",\"author\":\"X\",\"year\":2001}");
+        Res books = get("/api/export/books.csv");
+        assertEquals(200, books.status());
+        assertTrue(books.body().startsWith("id,title,author,year,section,available\r\n"));
+        assertTrue(books.has("B-1,Design Patterns,\"Gamma, Helm, Johnson, Vlissides\",1994,Science/Computing,true"));
+        assertTrue(books.has("\"Patterns, \"\"2nd\"\" ed\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}");
+        Res loans = get("/api/export/loans.csv");
+        assertTrue(loans.body().startsWith("id,book,member,state,created,due,returned,fine"));
+        assertTrue(loans.has("Clean Architecture,Aigerim Sadykova,BORROWED,2026-09-01,2026-09-15,,0.00"));
+    }
+
+    @Test
+    void deactivatedMemberCannotBorrowOrBookUntilReactivated() throws Exception {
+        assertTrue(call("PUT", "/api/members/M-1/active", "{\"active\":false}").has("\"active\":false"));
+        Res loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertEquals(409, loan.status());
+        assertTrue(loan.has("not active"));
+        assertEquals(403, post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"from\":9,\"to\":10}").status());
+        assertTrue(call("PUT", "/api/members/M-1/active", "{\"active\":true}").has("\"active\":true"));
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").status());
+        assertEquals(400, call("PUT", "/api/members/M-1/active", "{}").status());
+    }
+
+    @Test
+    void statsPerTopLevelSection() throws Exception {
+        Res before = get("/api/stats/sections");
+        assertTrue(before.has("\"section\":\"Science\"") && before.has("\"section\":\"Humanities\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-5\"}");
+        assertTrue(get("/api/stats/sections").has("{\"section\":\"Humanities\",\"books\":2,\"available\":1}"));
+    }
+
+    @Test
+    void mostBorrowedBooks() throws Exception {
+        String l1 = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-4\"}").body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans/" + l1 + "/return", null);
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\"}");
+        post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-6\"}");
+        String cancelled = post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-2\",\"reserveOnly\":true}").body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans/" + cancelled + "/cancel", null);
+        String popular = get("/api/stats/popular?limit=2").body();
+        assertTrue(popular.startsWith("[{") && popular.indexOf("B-4") < popular.indexOf("B-6"), popular);
+        assertTrue(popular.contains("\"loans\":2") && !popular.contains("B-2"), popular);
+    }
+
+    @Test
+    void loansDueSoonAndOverdue() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-2\"}");
+        assertEquals("[]", get("/api/loans/due?days=3").body());
+        post("/api/clock/advance", "{\"days\":12}");
+        Res soon = get("/api/loans/due?days=3");
+        assertTrue(soon.has("\"bookId\":\"B-1\"") && !soon.has("\"bookId\":\"B-2\""), "student due in 2 days, staff in 16");
+        assertEquals(400, get("/api/loans/due?days=abc").status());
+    }
+
+    @Test
+    void unknownApiAddressesAnswerWithJson() throws Exception {
+        Res missing = get("/api/does-not-exist");
+        assertEquals(404, missing.status());
+        assertTrue(missing.has("\"error\":\"Endpoint GET /api/does-not-exist not found\""), missing.body());
+        Res notFoundBook = get("/api/books/B-404");
+        assertTrue(notFoundBook.has("\"error\":\"No book B-404\""), "domain 404 keeps its own message");
     }
 }

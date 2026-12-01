@@ -59,6 +59,8 @@ class CrudSupportTest {
         assertEquals("new@campus.edu", m.email());
         assertThrows(IllegalArgumentException.class, () -> m.rename("", "a@b"));
         assertThrows(IllegalArgumentException.class, () -> m.rename("Name", "no-at-sign"));
+        assertThrows(IllegalArgumentException.class, () -> m.rename("x".repeat(101), "a@b"));
+        assertThrows(IllegalArgumentException.class, () -> m.rename("Name", "a@" + "b".repeat(260)));
     }
 
     @Test

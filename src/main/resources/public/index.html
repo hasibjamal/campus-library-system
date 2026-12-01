@@ -4,11 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Campus Library</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="description" content="Campus Library: catalogue, loans, fines and study room booking">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+<div class="loading-bar" id="loading" hidden></div>
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
@@ -20,7 +24,7 @@
         <div class="brand-sub">Books · Loans · Rooms</div>
       </div>
     </div>
-    <nav class="nav" id="nav">
+    <nav class="nav" id="nav" aria-label="Main">
       <button data-view="dashboard" class="active"><span data-icon="grid"></span>Dashboard</button>
       <button data-view="books"><span data-icon="book"></span>Catalogue</button>
       <button data-view="members"><span data-icon="users"></span>Members</button>
@@ -42,13 +46,14 @@
       <div class="topbar-actions">
         <label class="search">
           <span data-icon="search"></span>
-          <input id="global-search" type="search" placeholder="Search books…" autocomplete="off">
+          <input id="global-search" type="search" placeholder="Search books…" autocomplete="off" aria-label="Search books">
         </label>
         <div class="date-chip" title="Simulated date for demos">
           <span data-icon="clock"></span><b id="today">…</b>
           <button class="chip-btn" data-advance="1">+1d</button>
           <button class="chip-btn" data-advance="7">+7d</button>
         </div>
+        <button class="icon-btn" id="shortcuts-btn" title="Keyboard shortcuts (?)"><span data-icon="keyboard"></span></button>
         <button class="icon-btn" id="theme-toggle" title="Switch light/dark"><span data-icon="moon"></span></button>
       </div>
     </header>
@@ -73,6 +78,14 @@
             <div class="card-head"><h2>Today’s room bookings</h2><a href="#" data-go="rooms" class="link">Open schedule</a></div>
             <div id="today-rooms"></div>
           </div>
+          <div class="card">
+            <div class="card-head"><h2>Books by section</h2><span class="muted small">Available of total</span></div>
+            <div id="section-chart" class="bars"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Most borrowed</h2><span class="muted small">All time</span></div>
+            <ol class="popular" id="popular"></ol>
+          </div>
           <div class="card span-2">
             <div class="card-head"><h2>Recent activity</h2><a href="#" data-go="activity" class="link">See all</a></div>
             <ul class="timeline" id="recent-activity"></ul>
@@ -83,21 +96,34 @@
       <!-- BOOKS -->
       <section class="view" id="view-books">
         <div class="toolbar">
-          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section"></label>
-          <select id="book-section"><option value="">All sections</option></select>
+          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section" aria-label="Filter books"></label>
+          <select id="book-section" aria-label="Section"><option value="">All sections</option></select>
+          <select id="book-sort" title="Sort books">
+            <option value="">Catalogue order</option>
+            <option value="title">Title A–Z</option>
+            <option value="author">Author A–Z</option>
+            <option value="year-desc">Newest first</option>
+            <option value="year">Oldest first</option>
+          </select>
           <div class="segmented" id="book-availability">
             <button data-filter="" class="on">All</button><button data-filter="available">Available</button><button data-filter="loaned">On loan</button>
           </div>
+          <a class="btn" href="/api/export/books.csv" download id="export-books"><span data-icon="download"></span>Export</a>
           <button class="btn" id="open-import"><span data-icon="upload"></span>Import</button>
           <button class="btn primary" id="open-add-book"><span data-icon="plus"></span>Add book</button>
         </div>
+        <div class="result-bar">
+          <span id="book-count" class="muted"></span>
+          <button class="link-btn" id="clear-book-filters" hidden>Clear filters</button>
+        </div>
         <div class="book-grid" id="book-grid"></div>
+        <nav class="pager" id="book-pager" aria-label="Catalogue pages"></nav>
       </section>
 
       <!-- MEMBERS -->
       <section class="view" id="view-members">
         <div class="toolbar">
-          <label class="search grow"><span data-icon="search"></span><input id="member-search" type="search" placeholder="Name, e-mail or ID"></label>
+          <label class="search grow"><span data-icon="search"></span><input id="member-search" type="search" placeholder="Name, e-mail or ID" aria-label="Filter members"></label>
           <div class="segmented" id="member-type">
             <button data-filter="" class="on">All</button><button data-filter="STUDENT">Students</button><button data-filter="STAFF">Staff</button>
           </div>
@@ -114,8 +140,10 @@
       <!-- LOANS -->
       <section class="view" id="view-loans">
         <div class="toolbar">
+          <label class="search"><span data-icon="search"></span><input id="loan-search" type="search" placeholder="Book, member or loan ID" aria-label="Filter loans"></label>
           <div class="segmented" id="loan-state"></div>
           <span class="grow"></span>
+          <a class="btn" href="/api/export/loans.csv" download id="export-loans"><span data-icon="download"></span>Export</a>
           <button class="btn" id="scan-overdue"><span data-icon="bell"></span>Overdue scan</button>
           <button class="btn primary" id="open-new-loan"><span data-icon="swap"></span>New loan</button>
         </div>
@@ -132,7 +160,7 @@
         <div class="toolbar">
           <div class="date-nav">
             <button class="icon-btn" id="day-prev" title="Previous day"><span data-icon="chev-left"></span></button>
-            <input type="date" id="room-date">
+            <input type="date" id="room-date" aria-label="Schedule date">
             <button class="icon-btn" id="day-next" title="Next day"><span data-icon="chev-right"></span></button>
             <button class="btn small" id="day-today">Today</button>
           </div>

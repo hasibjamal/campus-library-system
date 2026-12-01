@@ -18,6 +18,14 @@ jobs:
           cache: maven
       - name: Build, test, architecture rules, coverage gate
         run: mvn -B verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Website tests (jsdom)
+        working-directory: web-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm test
       - name: Package runnable app (jar + libraries)
         run: mvn -B -q -DskipTests package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib
       - name: Upload runnable app

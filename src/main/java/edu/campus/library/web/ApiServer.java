@@ -9,6 +9,7 @@ import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
 import edu.campus.library.service.eligibility.LoanRefusedException;
+import edu.campus.library.web.Dtos.ActiveInput;
 import edu.campus.library.web.Dtos.AdvanceInput;
 import edu.campus.library.web.Dtos.BookInput;
 import edu.campus.library.web.Dtos.BookView;
@@ -43,11 +44,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * translates HTTP and JSON; every rule stays in the service and domain layers.
  */
 public class ApiServer {
+    /** Shown by /api/health; keep in step with pom.xml. */
+    public static final String VERSION = "1.1.0";
+
     private final LibraryFacade library;
     private final String store;
     private final Javalin app;
     /** The services are not thread-safe; one request at a time is plenty for a campus desk. */
     private final ReentrantLock lock = new ReentrantLock();
+    private final java.time.Instant startedAt = java.time.Instant.now();
 
     public ApiServer(LibraryFacade library, String store) {
         this.library = library;
@@ -76,9 +81,49 @@ public class ApiServer {
     // ------------------------------------------------------------------ routes
 
     private void routes() {
-        get("/api/health", ctx -> ctx.json(Map.of("status", "ok", "store", store, "today", library.today().toString())));
+        get("/api/health", ctx -> {
+            Map<String, Object> h = new LinkedHashMap<>();
+            h.put("status", "ok");
+            h.put("store", store);
+            h.put("today", library.today().toString());
+            h.put("version", VERSION);
+            h.put("startedAt", startedAt.toString());
+            h.put("uptimeSeconds", java.time.Duration.between(startedAt, java.time.Instant.now()).toSeconds());
+            ctx.json(h);
+        });
 
         get("/api/stats", this::stats);
+        get("/api/stats/popular", ctx -> {
+            int limit = Integer.parseInt(orDefault(ctx.queryParam("limit"), "5"));
+            Map<String, Long> times = library.loans().stream()
+                    .filter(l -> !l.stateName().equals("CANCELLED"))
+                    .collect(java.util.stream.Collectors.groupingBy(Loan::bookId, java.util.stream.Collectors.counting()));
+            ctx.json(times.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .limit(Math.max(1, limit))
+                    .map(en -> Map.of("bookId", en.getKey(), "title", titleOf(en.getKey()), "loans", en.getValue()))
+                    .toList());
+        });
+        get("/api/stats/sections", ctx -> {
+            Map<String, long[]> counts = new java.util.TreeMap<>();
+            for (CatalogEntry e : library.catalogueEntries()) {
+                String top = e.sectionPath().isEmpty() ? "(root)" : e.sectionPath().split("/")[0];
+                long[] c = counts.computeIfAbsent(top, k -> new long[2]);
+                c[0]++;
+                if (library.isAvailable(e.book().id())) {
+                    c[1]++;
+                }
+            }
+            ctx.json(counts.entrySet().stream()
+                    .map(en -> {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("section", en.getKey());
+                        row.put("books", en.getValue()[0]);
+                        row.put("available", en.getValue()[1]);
+                        return row;
+                    })
+                    .toList());
+        });
 
         // catalogue (CRUD on books)
         get("/api/books", this::listBooks);
@@ -94,13 +139,45 @@ public class ApiServer {
         get("/api/catalogue/tree", ctx -> ctx.contentType("text/plain; charset=utf-8").result(library.catalogueTree()));
         get("/api/catalogue/authors", ctx -> ctx.json(library.authorIndex()));
 
+        // exports for spreadsheets
+        get("/api/export/books.csv", ctx -> csv(ctx, "books.csv",
+                List.of("id", "title", "author", "year", "section", "available"),
+                library.catalogueEntries().stream().map(e -> List.<Object>of(e.book().id(), e.book().title(),
+                        e.book().author(), e.book().year(), e.sectionPath(), library.isAvailable(e.book().id()))).toList()));
+        get("/api/export/loans.csv", ctx -> csv(ctx, "loans.csv",
+                List.of("id", "book", "member", "state", "created", "due", "returned", "fine"),
+                library.loans().stream().map(this::loanView).map(l -> List.<Object>of(l.id(), l.bookTitle(),
+                        l.memberName(), l.state(), l.createdOn(), orDefault(l.dueDate(), ""),
+                        orDefault(l.returnedOn(), ""), l.fine())).toList()));
+
         // members (CRUD)
-        get("/api/members", ctx -> ctx.json(library.members().stream().map(this::memberView).toList()));
+        get("/api/members", ctx -> {
+            String q = ctx.queryParam("q");
+            String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+            String type = ctx.queryParam("type");
+            ctx.json(library.members().stream()
+                    .filter(m -> needle.isEmpty() || (m.name() + " " + m.email() + " " + m.id()).toLowerCase(Locale.ROOT).contains(needle))
+                    .filter(m -> type == null || m.type().name().equalsIgnoreCase(type))
+                    .map(this::memberView)
+                    .toList());
+        });
         get("/api/members/{id}", ctx -> ctx.json(memberView(library.member(ctx.pathParam("id")))));
+        get("/api/members/{id}/loans", ctx -> {
+            String id = library.member(ctx.pathParam("id")).id();
+            ctx.json(library.loans().stream()
+                    .filter(l -> l.memberId().equals(id))
+                    .sorted(Comparator.comparing(Loan::createdOn).reversed())
+                    .map(this::loanView)
+                    .toList());
+        });
         post("/api/members", this::createMember);
         put("/api/members/{id}", ctx -> {
             MemberInput in = body(ctx, MemberInput.class);
             ctx.json(memberView(library.updateMember(ctx.pathParam("id"), in.name(), in.email())));
+        });
+        put("/api/members/{id}/active", ctx -> {
+            ActiveInput in = body(ctx, ActiveInput.class);
+            ctx.json(memberView(library.setMemberActive(ctx.pathParam("id"), required(in.active(), "active"))));
         });
         delete("/api/members/{id}", ctx -> {
             library.deleteMember(ctx.pathParam("id"));
@@ -114,6 +191,16 @@ public class ApiServer {
 
         // loans (create, read, update through state transitions)
         get("/api/loans", this::listLoans);
+        get("/api/loans/due", ctx -> {
+            int days = Integer.parseInt(orDefault(ctx.queryParam("days"), "3"));
+            LocalDate limit = library.today().plusDays(Math.max(0, days));
+            ctx.json(library.loans().stream()
+                    .filter(l -> l.stateName().equals("OVERDUE")
+                            || (l.stateName().equals("BORROWED") && l.dueDate() != null && !l.dueDate().isAfter(limit)))
+                    .sorted(Comparator.comparing(Loan::dueDate))
+                    .map(this::loanView)
+                    .toList());
+        });
         get("/api/loans/{id}", ctx -> ctx.json(loanView(library.loan(ctx.pathParam("id")))));
         post("/api/loans", this::createLoan);
         post("/api/loans/{id}/pickup", ctx -> ctx.json(loanView(library.pickUp(ctx.pathParam("id")))));
@@ -173,13 +260,39 @@ public class ApiServer {
     private void listBooks(Context ctx) {
         String q = ctx.queryParam("q");
         String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
-        ctx.json(library.catalogueEntries().stream()
+        String available = ctx.queryParam("available");
+        List<BookView> books = library.catalogueEntries().stream()
                 .filter(e -> needle.isEmpty()
                         || e.book().title().toLowerCase(Locale.ROOT).contains(needle)
                         || e.book().author().toLowerCase(Locale.ROOT).contains(needle)
                         || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle))
                 .map(e -> BookView.of(e, library.isAvailable(e.book().id())))
-                .toList());
+                .filter(v -> available == null || v.available() == Boolean.parseBoolean(available))
+                .toList();
+        String sort = ctx.queryParam("sort");
+        if (sort != null) {
+            Comparator<BookView> order = switch (sort) {
+                case "title" -> Comparator.comparing((BookView v) -> v.title().toLowerCase(Locale.ROOT));
+                case "author" -> Comparator.comparing((BookView v) -> v.author().toLowerCase(Locale.ROOT));
+                case "year" -> Comparator.comparingInt(BookView::year);
+                case "id" -> Comparator.comparingLong((BookView v) -> idNumber(v.id()));
+                default -> throw new IllegalArgumentException("sort must be id, title, author or year");
+            };
+            if ("desc".equalsIgnoreCase(ctx.queryParam("order"))) {
+                order = order.reversed();
+            }
+            books = books.stream().sorted(order).toList();
+        }
+        ctx.json(books);
+    }
+
+    /** Numeric part of ids like B-12, so B-2 sorts before B-10. */
+    private static long idNumber(String id) {
+        try {
+            return Long.parseLong(id.substring(id.lastIndexOf('-') + 1));
+        } catch (NumberFormatException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private void createBook(Context ctx) {
@@ -243,6 +356,13 @@ public class ApiServer {
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("No book " + bookId));
         return BookView.of(entry, library.isAvailable(bookId));
+    }
+
+    private String titleOf(String bookId) {
+        return library.catalogueEntries().stream()
+                .filter(e -> e.book().id().equals(bookId))
+                .map(e -> e.book().title())
+                .findFirst().orElse("(deleted book)");
     }
 
     private MemberView memberView(Member m) {
@@ -337,6 +457,12 @@ public class ApiServer {
             throw new IllegalArgumentException(field + " is required");
         }
         return value;
+    }
+
+    /** Sends rows as a CSV download. */
+    private static void csv(Context ctx, String fileName, List<String> header, List<List<Object>> rows) {
+        ctx.header("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+        ctx.contentType("text/csv; charset=utf-8").result(Csv.write(header, rows));
     }
 
     private static String orDefault(String value, String fallback) {

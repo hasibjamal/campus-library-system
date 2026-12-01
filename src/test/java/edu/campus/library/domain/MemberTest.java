@@ -31,10 +31,12 @@ class MemberTest {
     }
 
     @Test
-    void deactivation() {
+    void deactivationAndReactivation() {
         Member m = student("M-1");
         m.deactivate();
         assertFalse(m.isActive());
+        m.activate();
+        org.junit.jupiter.api.Assertions.assertTrue(m.isActive());
     }
 
     @Test

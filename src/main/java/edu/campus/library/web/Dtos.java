@@ -33,6 +33,9 @@ public final class Dtos {
     public record MemberInput(String name, String email, String type) {
     }
 
+    public record ActiveInput(Boolean active) {
+    }
+
     public record PaymentInput(String amount) {
     }
 
