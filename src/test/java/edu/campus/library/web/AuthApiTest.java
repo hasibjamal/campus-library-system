@@ -167,4 +167,26 @@ class AuthApiTest {
         assertEquals(400, call("GET", "/api/me", null, librarian, null).statusCode(), "librarians have no member page");
         assertEquals(401, call("GET", "/api/me", null, null, null).statusCode());
     }
+
+    @Test
+    void membersReserveRenewAndQueueForThemselves() throws Exception {
+        String librarian = login();
+        String other = call("POST", "/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-2\"}", librarian, null).body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        String member = signUpAigerim();
+
+        HttpResponse<String> reserved = call("POST", "/api/me/reservations", "{\"bookId\":\"B-1\"}", member, null);
+        assertEquals(201, reserved.statusCode(), reserved.body());
+        assertTrue(reserved.body().contains("\"state\":\"RESERVED\"") && reserved.body().contains("\"memberId\":\"M-1\""));
+        String mine = reserved.body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        assertEquals(200, call("POST", "/api/me/loans/" + mine + "/cancel", null, member, null).statusCode());
+        assertEquals(404, call("POST", "/api/me/loans/" + other + "/renew", null, member, null).statusCode(), "not your loan");
+
+        HttpResponse<String> queued = call("POST", "/api/me/holds", "{\"bookId\":\"B-2\"}", member, null);
+        assertEquals(201, queued.statusCode(), queued.body());
+        String hold = queued.body().replaceAll(".*\"id\":\"(H-\\d+)\".*", "$1");
+        assertEquals(409, call("POST", "/api/me/holds", "{\"bookId\":\"B-3\"}", member, null).statusCode(), "B-3 is on the shelf");
+        assertEquals(200, call("DELETE", "/api/me/holds/" + hold, null, member, null).statusCode());
+        assertEquals(404, call("DELETE", "/api/me/holds/H-999", null, member, null).statusCode());
+    }
 }

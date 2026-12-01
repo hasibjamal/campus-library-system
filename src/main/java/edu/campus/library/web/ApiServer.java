@@ -174,6 +174,24 @@ public class ApiServer {
             myMemberId(ctx);
             listBooks(ctx);
         });
+        post("/api/me/reservations", ctx -> {
+            String bookId = required(body(ctx, HoldInput.class).bookId(), "bookId");
+            ctx.status(201).json(loanView(library.reserveBook(myMemberId(ctx), bookId)));
+        });
+        post("/api/me/loans/{id}/renew", ctx -> ctx.json(loanView(library.renew(myLoan(ctx).id()))));
+        post("/api/me/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(myLoan(ctx).id()))));
+        post("/api/me/holds", ctx -> {
+            String bookId = required(body(ctx, HoldInput.class).bookId(), "bookId");
+            ctx.status(201).json(holdView(library.joinWaitlist(myMemberId(ctx), bookId)));
+        });
+        delete("/api/me/holds/{id}", ctx -> {
+            String memberId = myMemberId(ctx);
+            boolean mine = library.waitlistOf(memberId).stream().anyMatch(h -> h.id().equals(ctx.pathParam("id")));
+            if (!mine) {
+                throw new NoSuchElementException("You have no waitlist entry " + ctx.pathParam("id"));
+            }
+            ctx.json(holdView(library.leaveWaitlist(ctx.pathParam("id"))));
+        });
 
         // staff accounts (librarians only, see protect())
         get("/api/accounts", ctx -> ctx.json(accountsOrFail().all().stream().map(ApiServer::accountView).toList()));
@@ -371,6 +389,16 @@ public class ApiServer {
             throw new IllegalArgumentException("This is a librarian account; /api/me is for member accounts");
         }
         return who.memberId();
+    }
+
+    /** A loan of the signed-in member; someone else's loan is reported as not found. */
+    private Loan myLoan(Context ctx) {
+        String memberId = myMemberId(ctx);
+        Loan l = library.loan(ctx.pathParam("id"));
+        if (!l.memberId().equals(memberId)) {
+            throw new NoSuchElementException("You have no loan " + ctx.pathParam("id"));
+        }
+        return l;
     }
 
     private AccountService accountsOrFail() {
