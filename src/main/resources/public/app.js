@@ -33,6 +33,7 @@ const ICONS = {
   'chev-left': '<path d="m15 6-6 6 6 6"/>',
   'chev-right': '<path d="m9 6 6 6-6 6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -671,6 +672,34 @@ function restorePrefs() {
   $$('#member-type button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.memberType));
   setView(TITLES[p.view] ? p.view : 'dashboard');
 }
+
+// ------------------------------------------------------------------ keyboard shortcuts
+const SHORTCUTS = [
+  ['/', 'Search books', () => { $('#global-search').focus(); }],
+  ['n', 'New loan', () => openNewLoan()],
+  ['b', 'Add book', () => openBookForm()],
+  ['m', 'Register member', () => openMemberForm()],
+  ['r', 'Book a room', () => openBookRoom()],
+  ['1', 'Dashboard', () => setView('dashboard')],
+  ['2', 'Catalogue', () => setView('books')],
+  ['3', 'Members', () => setView('members')],
+  ['4', 'Loans', () => setView('loans')],
+  ['5', 'Study rooms', () => setView('rooms')],
+  ['6', 'Activity', () => setView('activity')],
+  ['?', 'Show this help', () => showShortcuts()],
+];
+function showShortcuts() {
+  openModal({ title: 'Keyboard shortcuts', html: `<div class="shortcuts">${SHORTCUTS.map(([k, label]) =>
+    `<div><kbd>${esc(k)}</kbd><span>${esc(label)}</span></div>`).join('')}</div>` });
+}
+$('#shortcuts-btn').addEventListener('click', showShortcuts);
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !$('#modal').hidden) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (['input', 'select', 'textarea'].includes(tag)) return;
+  const hit = SHORTCUTS.find(([k]) => k === e.key);
+  if (hit) { e.preventDefault(); hit[2](); }
+});
 
 // ------------------------------------------------------------------ start
 restorePrefs();
