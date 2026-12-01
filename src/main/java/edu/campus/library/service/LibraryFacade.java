@@ -42,11 +42,13 @@ public class LibraryFacade {
     private final Map<String, CatalogImporter> importers;
     private final HoldService holds;
     private final edu.campus.library.service.notice.NoticeLog notices;
+    private final SettingsService settings;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
                          SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
-                         HoldService holds, edu.campus.library.service.notice.NoticeLog notices) {
+                         HoldService holds, edu.campus.library.service.notice.NoticeLog notices,
+                         SettingsService settings) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -57,8 +59,27 @@ public class LibraryFacade {
         this.ids = ids;
         this.holds = holds;
         this.notices = notices;
+        this.settings = settings;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- settings -----
+    public edu.campus.library.domain.settings.LibrarySettings settings() {
+        return settings.current();
+    }
+
+    public edu.campus.library.domain.settings.LibrarySettings updateSettings(
+            edu.campus.library.domain.settings.LibrarySettings changed) {
+        edu.campus.library.domain.settings.LibrarySettings saved = settings.update(changed);
+        activity.record(date.today() + " SETTINGS lending rules changed");
+        return saved;
+    }
+
+    public edu.campus.library.domain.settings.LibrarySettings resetSettings() {
+        edu.campus.library.domain.settings.LibrarySettings saved = settings.reset();
+        activity.record(date.today() + " SETTINGS lending rules reset to the defaults");
+        return saved;
     }
 
     // ----- notices -----

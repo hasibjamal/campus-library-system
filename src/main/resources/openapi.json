@@ -42,6 +42,9 @@
       "name": "Notices"
     },
     {
+      "name": "Settings"
+    },
+    {
       "name": "Rooms"
     },
     {
@@ -178,6 +181,64 @@
           "title",
           "author",
           "year"
+        ]
+      },
+      "Rules": {
+        "type": "object",
+        "properties": {
+          "loanDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxLoans": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "finePerDay": {
+            "type": "string",
+            "example": "0.50",
+            "description": "0.00-100.00"
+          },
+          "graceDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "fineCap": {
+            "type": "string",
+            "example": "20.00",
+            "description": "0.00-1000.00"
+          }
+        },
+        "required": [
+          "loanDays",
+          "maxLoans",
+          "finePerDay",
+          "graceDays",
+          "fineCap"
+        ]
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "student": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "staff": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "fineLimit": {
+            "type": "string",
+            "example": "5.00",
+            "description": "Unpaid fines above this stop borrowing"
+          }
+        },
+        "required": [
+          "student",
+          "staff",
+          "fineLimit"
         ]
       },
       "Account": {
@@ -1392,6 +1453,84 @@
             }
           }
         ]
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Current lending rules",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Change the lending rules (applies to the next loan, return or check)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/reset": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Back to the default rules",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/notices": {

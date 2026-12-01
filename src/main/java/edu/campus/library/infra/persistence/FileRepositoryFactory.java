@@ -3,6 +3,7 @@ package edu.campus.library.infra.persistence;
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
 import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
 import edu.campus.library.domain.hold.Hold;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
@@ -52,5 +53,10 @@ public class FileRepositoryFactory implements RepositoryFactory {
     @Override
     public Repository<Account> accounts() {
         return new FileRepository<>(dir.resolve("accounts.dat"));
+    }
+
+    @Override
+    public Repository<LibrarySettings> settings() {
+        return new FileRepository<>(dir.resolve("settings.dat"));
     }
 }

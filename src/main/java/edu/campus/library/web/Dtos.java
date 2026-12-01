@@ -24,6 +24,13 @@ public final class Dtos {
     public record HoldInput(String memberId, String bookId) {
     }
 
+    public record RulesInput(Integer loanDays, Integer maxLoans, java.math.BigDecimal finePerDay, Integer graceDays,
+                             java.math.BigDecimal fineCap) {
+    }
+
+    public record SettingsInput(RulesInput student, RulesInput staff, java.math.BigDecimal fineLimit) {
+    }
+
     public record NoticeView(long number, String date, String channel, String memberId, String memberName,
                              String subject, String body) {
         static NoticeView of(edu.campus.library.service.notice.Notice n) {

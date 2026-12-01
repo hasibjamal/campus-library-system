@@ -442,4 +442,27 @@ class ApiServerTest {
         assertEquals(400, get("/api/reservations?from=2026-09-10&to=2026-09-01").status());
         assertEquals(400, get("/api/reservations?from=2026-09-01&to=2026-12-01").status());
     }
+
+    @Test
+    void lendingRulesCanBeChanged() throws Exception {
+        Res defaults = get("/api/settings");
+        assertTrue(defaults.has("\"student\":{\"loanDays\":14,\"maxLoans\":3") && defaults.has("\"fineLimit\":\"5.00\""), defaults.body());
+        String rules = "{\"student\":{\"loanDays\":7,\"maxLoans\":1,\"finePerDay\":1.00,\"graceDays\":0,\"fineCap\":20},"
+                + "\"staff\":{\"loanDays\":28,\"maxLoans\":10,\"finePerDay\":0.25,\"graceDays\":2,\"fineCap\":10},\"fineLimit\":5}";
+        Res saved = call("PUT", "/api/settings", rules);
+        assertEquals(200, saved.status(), saved.body());
+        assertTrue(saved.has("\"loanDays\":7") && saved.has("\"finePerDay\":\"1.00\""));
+
+        Res loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertTrue(loan.has("\"dueDate\":\"2026-09-08\""), "students now keep books 7 days: " + loan.body());
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}").status(), "limit is now one book");
+        String id = loan.body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/clock/advance", "{\"days\":10}");
+        assertTrue(post("/api/loans/" + id + "/return", null).has("\"fine\":\"3.00\""), "3 late days at 1.00");
+
+        assertEquals(400, call("PUT", "/api/settings", rules.replace("\"loanDays\":7", "\"loanDays\":0")).status());
+        assertEquals(400, call("PUT", "/api/settings", "{\"fineLimit\":5}").status());
+        assertTrue(post("/api/settings/reset", null).has("\"loanDays\":14"));
+        assertTrue(get("/api/activity").has("SETTINGS"));
+    }
 }

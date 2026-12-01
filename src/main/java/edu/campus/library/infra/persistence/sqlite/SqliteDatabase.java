@@ -22,6 +22,11 @@ public final class SqliteDatabase {
             + " end_hour INTEGER NOT NULL, purpose TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS sections (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL,"
             + " position INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY,"
+            + " student_loan_days INTEGER NOT NULL, student_max_loans INTEGER NOT NULL, student_fine_per_day TEXT NOT NULL,"
+            + " student_grace_days INTEGER NOT NULL, student_fine_cap TEXT NOT NULL,"
+            + " staff_loan_days INTEGER NOT NULL, staff_max_loans INTEGER NOT NULL, staff_fine_per_day TEXT NOT NULL,"
+            + " staff_grace_days INTEGER NOT NULL, staff_fine_cap TEXT NOT NULL, fine_limit TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, password_hash TEXT NOT NULL, role TEXT NOT NULL,"
             + " member_id TEXT, created_on TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS holds (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, member_id TEXT NOT NULL,"

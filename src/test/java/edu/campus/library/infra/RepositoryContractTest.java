@@ -63,5 +63,6 @@ abstract class RepositoryContractTest {
         assertEquals("Catalogue", f.catalog().loadRoot().name());
         assertTrue(f.holds().findAll().isEmpty());
         assertTrue(f.accounts().findAll().isEmpty());
+        assertTrue(f.settings().findAll().isEmpty());
     }
 }

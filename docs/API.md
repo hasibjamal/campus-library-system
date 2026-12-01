@@ -43,6 +43,13 @@ Member accounts get **403** everywhere except `/api/me/...`.
 | POST | `/api/me/loans/{id}/renew` · `/cancel` | – | only your own loans (404 otherwise) |
 | POST | `/api/me/holds` · DELETE `/api/me/holds/{id}` | `{"bookId":"B-2"}` | join or leave a waitlist |
 
+## Settings (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/settings` | – | `student` and `staff` rules (`loanDays`, `maxLoans`, `finePerDay`, `graceDays`, `fineCap`) and `fineLimit` |
+| PUT | `/api/settings` | the same shape | every field required; applies to the next loan, renewal, return and eligibility check |
+| POST | `/api/settings/reset` | – | back to the defaults (14/28 days, 3/10 books, 0.50/0.25 per day, limit 5.00) |
+
 ## Notices
 | Method | Path | Notes |
 |---|---|---|

@@ -9,6 +9,8 @@ import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
 import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
+import edu.campus.library.domain.settings.TypeRules;
 import edu.campus.library.service.auth.AccountService;
 import edu.campus.library.service.auth.AuthService;
 import edu.campus.library.service.eligibility.LoanRefusedException;
@@ -30,6 +32,8 @@ import edu.campus.library.web.Dtos.PaymentInput;
 import edu.campus.library.web.Dtos.SignUpInput;
 import edu.campus.library.web.Dtos.ReservationInput;
 import edu.campus.library.web.Dtos.ReservationView;
+import edu.campus.library.web.Dtos.RulesInput;
+import edu.campus.library.web.Dtos.SettingsInput;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -328,6 +332,15 @@ public class ApiServer {
         post("/api/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(ctx.pathParam("id")))));
         post("/api/loans/overdue-scan", ctx -> ctx.json(library.scanOverdue().stream().map(this::loanView).toList()));
 
+        // lending rules (librarians only)
+        get("/api/settings", ctx -> ctx.json(settingsView(library.settings())));
+        put("/api/settings", ctx -> {
+            SettingsInput in = body(ctx, SettingsInput.class);
+            ctx.json(settingsView(library.updateSettings(new LibrarySettings(
+                    rules(in.student(), "student"), rules(in.staff(), "staff"), required(in.fineLimit(), "fineLimit")))));
+        });
+        post("/api/settings/reset", ctx -> ctx.json(settingsView(library.resetSettings())));
+
         // notices sent to members (overdue reminders, "your book is ready")
         get("/api/notices", ctx -> {
             String memberId = ctx.queryParam("memberId");
@@ -420,6 +433,33 @@ public class ApiServer {
             throw new NoSuchElementException("You have no loan " + ctx.pathParam("id"));
         }
         return l;
+    }
+
+    private static TypeRules rules(RulesInput in, String who) {
+        if (in == null) {
+            throw new IllegalArgumentException("Missing field: " + who);
+        }
+        return new TypeRules(required(in.loanDays(), who + ".loanDays"), required(in.maxLoans(), who + ".maxLoans"),
+                required(in.finePerDay(), who + ".finePerDay"), required(in.graceDays(), who + ".graceDays"),
+                required(in.fineCap(), who + ".fineCap"));
+    }
+
+    private static Map<String, Object> rulesView(TypeRules r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("loanDays", r.loanDays());
+        m.put("maxLoans", r.maxLoans());
+        m.put("finePerDay", r.finePerDay().toPlainString());
+        m.put("graceDays", r.graceDays());
+        m.put("fineCap", r.fineCap().toPlainString());
+        return m;
+    }
+
+    private static Map<String, Object> settingsView(LibrarySettings s) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("student", rulesView(s.student()));
+        m.put("staff", rulesView(s.staff()));
+        m.put("fineLimit", s.fineLimit().toPlainString());
+        return m;
     }
 
     private AccountService accountsOrFail() {

@@ -178,4 +178,18 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         assertEquals("9780201633610", back.isbn());
         assertEquals(3, back.copies());
     }
+
+    @Test
+    void settingsArePersisted() {
+        var d = edu.campus.library.domain.settings.LibrarySettings.defaults();
+        var changed = new edu.campus.library.domain.settings.LibrarySettings(
+                new edu.campus.library.domain.settings.TypeRules(21, 4, new java.math.BigDecimal("0.75"), 1, new java.math.BigDecimal("15.00")),
+                d.staff(), new java.math.BigDecimal("3.50"));
+        factory().settings().save(changed);
+        var back = reopen().settings().findById("library").orElseThrow();
+        assertEquals(21, back.student().loanDays());
+        assertEquals(new java.math.BigDecimal("0.75"), back.student().finePerDay());
+        assertEquals(new java.math.BigDecimal("3.50"), back.fineLimit());
+        assertEquals(10, back.staff().maxLoans());
+    }
 }

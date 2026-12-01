@@ -3,10 +3,8 @@ package edu.campus.library;
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
 import edu.campus.library.domain.hold.Hold;
-import edu.campus.library.domain.fine.DailyCappedFine;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
-import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.infra.notification.EmailChannel;
@@ -37,6 +35,7 @@ import edu.campus.library.service.eligibility.BookAvailableCheck;
 import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.HoldCheck;
 import edu.campus.library.service.HoldService;
+import edu.campus.library.service.SettingsService;
 import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
 import edu.campus.library.service.importing.CsvBookImporter;
@@ -49,11 +48,9 @@ import edu.campus.library.service.notice.NoticeLog;
 import edu.campus.library.service.auth.AuthService;
 
 import java.io.PrintStream;
-import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -136,6 +133,7 @@ public final class App {
         Repository<RoomReservation> reservations = factory.roomReservations();
         CatalogRepository catalog = factory.catalog();
         Repository<Hold> holds = factory.holds();
+        SettingsService settings = new SettingsService(factory.settings());   // lending rules librarians can change
         DemoData.seedIfEmpty(members, rooms, catalog);
 
         SimulatedDate date = new SimulatedDate(startDate);
@@ -154,21 +152,19 @@ public final class App {
         events.subscribe(activity);
 
         // Strategy: one fine rule per reader type
-        FinePolicy fines = new FinePolicy(Map.of(
-                MemberType.STUDENT, DailyCappedFine.student(),
-                MemberType.STAFF, DailyCappedFine.staff()));
+        FinePolicy fines = new FinePolicy(settings::fineStrategy);   // numbers come from the current settings
 
         // Chain of Responsibility: order of eligibility checks
         EligibilityCheck eligibility = new ActiveMemberCheck();
-        eligibility.then(new UnpaidFinesCheck(new BigDecimal("5.00")))
-                   .then(new LoanLimitCheck())
+        eligibility.then(new UnpaidFinesCheck(settings::fineLimit))
+                   .then(new LoanLimitCheck(settings::maxLoans))
                    .then(new BookAvailableCheck())
                    .then(new HoldCheck(holds));
 
         MemberService memberService = new MemberService(members, ids);
         CatalogService catalogService = new CatalogService(catalog, ids);
         LoanService loanService = new LoanService(loans, memberService, catalogService,
-                eligibility, fines, events, date, ids);
+                eligibility, fines, events, date, ids, settings::loanDays);
 
         // Waitlist: observes returns and cancellations to hand the book to the next reader
         HoldService holdService = new HoldService(holds, loanService, memberService, catalogService,
@@ -183,7 +179,7 @@ public final class App {
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
                 new CommandHistory(), activity, date, ids,
                 List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
-                holdService, notices);
+                holdService, notices, settings);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */
