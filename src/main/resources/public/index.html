@@ -43,6 +43,7 @@
       <button data-view="members"><span data-icon="users"></span>Members</button>
       <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
       <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
+      <button data-view="reports"><span data-icon="chart"></span>Reports</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
     </nav>
     <div class="sidebar-foot">
@@ -206,6 +207,36 @@
       </section>
 
       <!-- ACTIVITY -->
+      <!-- REPORTS -->
+      <section class="view" id="view-reports">
+        <div class="toolbar">
+          <div class="segmented" id="report-months" role="group" aria-label="Report period">
+            <button data-months="3">3 months</button><button data-months="6" class="on">6 months</button><button data-months="12">12 months</button>
+          </div>
+          <span class="grow"></span>
+          <span class="muted small" id="report-period"></span>
+        </div>
+        <div class="kpis" id="report-kpis"></div>
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-head"><h2>Books lent per month</h2><span class="muted small">Picked up at the desk</span></div>
+            <div class="columns" id="report-loans"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Fines charged per month</h2><span class="muted small">Charged when a late book comes back</span></div>
+            <div class="columns warn" id="report-fines"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Busiest study rooms</h2><span class="muted small">Booked hours</span></div>
+            <div class="bars" id="report-rooms"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Top readers</h2><span class="muted small">Most books borrowed</span></div>
+            <ol class="ranking" id="report-readers"></ol>
+          </div>
+        </div>
+      </section>
+
       <section class="view" id="view-activity">
         <div class="dash-grid">
           <div class="card">

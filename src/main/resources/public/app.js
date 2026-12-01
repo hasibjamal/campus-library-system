@@ -35,6 +35,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -203,6 +204,7 @@ const TITLES = {
   members: ['Members', 'Students and staff who use the library'],
   loans: ['Loans', 'Reservations, borrowed books, returns and fines'],
   rooms: ['Study rooms', 'Daily schedule and bookings'],
+  reports: ['Reports', 'Lending, fines and room use month by month'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -216,6 +218,7 @@ function setView(name) {
   const [t, s] = TITLES[name];
   $('#page-title').textContent = t;
   $('#page-sub').textContent = s;
+  if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 document.addEventListener('click', (e) => {
@@ -274,7 +277,58 @@ async function refresh() {
   const overdue = stats.overdue;
   $('#nav-overdue').hidden = !overdue;
   $('#nav-overdue').textContent = overdue;
+  if (state.view === 'reports') await loadReport();
 }
+
+// ------------------------------------------------------------------ reports
+state.reportMonths = 6;
+const monthName = (ym) => new Date(ym + '-01T00:00:00').toLocaleString('en', { month: 'short' });
+function columnsHtml(points, label) {
+  const max = Math.max(1, ...points.map(p => p.value));
+  return points.map(p => `
+    <div class="column" title="${esc(p.month)}: ${esc(label(p.value))}">
+      <div class="column-plot">
+        <span class="column-bar" style="height:${Math.max(p.value ? 3 : 0, p.value / max * 100)}%" role="img" aria-label="${esc(p.month)}: ${esc(label(p.value))}">
+          <span class="column-value">${esc(label(p.value))}</span></span>
+      </div>
+      <span class="column-name">${esc(monthName(p.month))}</span>
+    </div>`).join('');
+}
+async function loadReport() {
+  const r = await api('GET', '/api/reports?months=' + state.reportMonths);
+  $$('#report-months button').forEach(b => b.classList.toggle('on', Number(b.dataset.months) === state.reportMonths));
+  $('#report-period').textContent = `${r.from} – ${r.to}`;
+  const lent = r.loansPerMonth.reduce((a, m) => a + m.count, 0);
+  const fined = r.finesPerMonth.reduce((a, m) => a + Number(m.amount), 0);
+  const hours = r.busiestRooms.reduce((a, m) => a + m.hours, 0);
+  $('#report-kpis').innerHTML = [
+    ['swap', 'tone-primary', lent, 'Books lent'],
+    ['coin', 'tone-warn', fined.toFixed(2), 'Fines charged'],
+    ['calendar', 'tone-info', hours, 'Room hours booked'],
+    ['users', 'tone-ok', hours ? r.busiestRooms[0].roomName : '—', 'Busiest room'],
+  ].map(([ic, tone, value, label]) => `<div class="kpi static"><div class="kpi-icon ${tone}">${icon(ic)}</div>
+    <div><div class="kpi-value">${esc(value)}</div><div class="kpi-label">${esc(label)}</div></div></div>`).join('');
+  $('#report-loans').innerHTML = columnsHtml(r.loansPerMonth.map(m => ({ month: m.month, value: m.count })), v => String(v));
+  $('#report-fines').innerHTML = columnsHtml(r.finesPerMonth.map(m => ({ month: m.month, value: Number(m.amount) })), v => v.toFixed(2));
+  const maxHours = Math.max(1, ...r.busiestRooms.map(x => x.hours));
+  $('#report-rooms').innerHTML = r.busiestRooms.length ? r.busiestRooms.map(x => `
+    <div class="bar-row" title="${esc(x.roomName)}: ${x.hours} h in ${x.bookings} booking(s)">
+      <span class="bar-name">${esc(x.roomName)}</span>
+      <span class="bar-track" role="img" aria-label="${esc(x.roomName)}: ${x.hours} hours"><span class="bar-avail" style="width:${x.hours / maxHours * 100}%"></span></span>
+      <span class="bar-value">${x.hours} h</span>
+    </div>`).join('') : emptyState('calendar', 'No rooms yet.');
+  $('#report-readers').innerHTML = r.topReaders.length ? r.topReaders.map(x => `
+    <li><div class="avatar" style="background:${gradient(x.name)}">${esc(initials(x.name))}</div>
+      <div class="grow"><b>${esc(x.name)}</b><div class="sub">${esc(x.memberId)}</div></div>
+      <span class="badge primary">${x.loans} book${x.loans === 1 ? '' : 's'}</span></li>`).join('')
+    : `<li>${emptyState('users', 'Nobody has borrowed a book in this period.')}</li>`;
+}
+$('#report-months').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-months]');
+  if (!b) return;
+  state.reportMonths = Number(b.dataset.months);
+  loadReport().catch(ex => toast(ex.message, true));
+});
 
 // ------------------------------------------------------------------ dashboard
 function renderDashboard() {

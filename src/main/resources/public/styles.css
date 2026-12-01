@@ -391,3 +391,18 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .th-sort[data-dir="desc"]::after { content: '↓'; opacity: 1; }
 .th-sort.on { color: var(--primary); }
 .th-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* reports */
+.kpi.static { cursor: default; }
+.kpi.static:hover { transform: none; }
+.columns { display: flex; align-items: stretch; gap: 10px; height: 210px; }
+.column { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.column-plot { flex: 1; width: 100%; padding-top: 22px; display: flex; align-items: flex-end; justify-content: center; }
+.column-bar { position: relative; width: 100%; max-width: 44px; background: var(--primary); border-radius: 8px 8px 3px 3px; transition: height .4s ease-out; }
+.column-bar .column-value { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 4px; white-space: nowrap; }
+.columns.warn .column-bar { background: var(--warn); }
+.column-value { font-size: 12px; line-height: 1; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.column-name { font-size: 12px; color: var(--muted); }
+.ranking { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ranking li { display: flex; align-items: center; gap: 12px; }
+.ranking .sub { font-size: 12px; color: var(--muted); }

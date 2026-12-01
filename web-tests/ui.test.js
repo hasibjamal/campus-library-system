@@ -27,6 +27,7 @@ const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) ||
 const calls = [];
 let m0;
 let signedIn = true;
+const reportCalls = [];
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
   const [p, q] = path.split('?');
@@ -42,6 +43,16 @@ function handle(method, path, body) {
     waitlist.push(h); log.push(today + ' WAITLIST hold=' + h.id + ' member=' + h.memberId + ' book=' + h.bookId); return json(201, holdView(h));
   }
   if ((m0 = p.match(/^\/api\/holds\/(H-\d+)$/))) { const h = waitlist.find(x => x.id === m0[1]); const v = holdView(h); h.status = 'CANCELLED'; return json(200, { ...v, status: 'CANCELLED' }); }
+  if (p === '/api/reports') {
+    const months = Number(new URLSearchParams(q).get('months') || 6);
+    reportCalls.push(months);
+    const list = Array.from({ length: months }, (_, i) => '2026-' + String(9 - months + 1 + i).padStart(2, '0'));
+    return json(200, { from: list[0] + '-01', to: today,
+      loansPerMonth: list.map((m, i) => ({ month: m, count: i === months - 1 ? loans.filter(l => l.state !== 'RESERVED').length : i })),
+      finesPerMonth: list.map((m, i) => ({ month: m, amount: (i * 0.5).toFixed(2) })),
+      busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
+      topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
+  }
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -418,6 +429,17 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#loan-head [data-sort="due"]'));
   for (let i = loans.length - 1; i >= 0; i--) if (loans[i].id.startsWith('L-6')) loans.splice(i, 1);
   click($('#undo')); await tick(); await tick();
+
+  // reports
+  click($('#nav [data-view="reports"]')); await tick(); await tick();
+  check('reports page', $('#view-reports').classList.contains('active') && $('#page-title').textContent === 'Reports' && reportCalls[reportCalls.length - 1] === 6);
+  check('six month columns', $$('#report-loans .column').length === 6 && $$('#report-fines .column').length === 6);
+  check('report kpis', $$('#report-kpis .kpi').length === 4 && $('#report-kpis').textContent.includes('Fines charged'));
+  check('busiest rooms bars', $$('#report-rooms .bar-row').length === 2 && $('#report-rooms').textContent.includes('5 h'));
+  check('top readers', $$('#report-readers li').length === 2 && $('#report-readers').textContent.includes('3 books'));
+  click($('#report-months [data-months="3"]')); await tick(); await tick();
+  check('period switch', reportCalls[reportCalls.length - 1] === 3 && $$('#report-loans .column').length === 3 && $('#report-months [data-months="3"]').classList.contains('on'));
+  check('period label', $('#report-period').textContent.startsWith('2026-07-01'));
 
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
