@@ -459,19 +459,10 @@ public class ApiServer {
         return value;
     }
 
-    /** Writes rows as CSV (RFC 4180 quoting) and asks the browser to download it. */
+    /** Sends rows as a CSV download. */
     private static void csv(Context ctx, String fileName, List<String> header, List<List<Object>> rows) {
-        StringBuilder sb = new StringBuilder(String.join(",", header)).append("\r\n");
-        for (List<Object> row : rows) {
-            sb.append(row.stream().map(v -> csvCell(String.valueOf(v))).collect(java.util.stream.Collectors.joining(",")))
-              .append("\r\n");
-        }
         ctx.header("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
-        ctx.contentType("text/csv; charset=utf-8").result(sb.toString());
-    }
-
-    private static String csvCell(String v) {
-        return v.contains(",") || v.contains("\"") || v.contains("\n") ? "\"" + v.replace("\"", "\"\"") + "\"" : v;
+        ctx.contentType("text/csv; charset=utf-8").result(Csv.write(header, rows));
     }
 
     private static String orDefault(String value, String fallback) {
