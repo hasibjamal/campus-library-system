@@ -278,4 +278,17 @@ class ApiServerTest {
         post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-5\"}");
         assertTrue(get("/api/stats/sections").has("{\"section\":\"Humanities\",\"books\":2,\"available\":1}"));
     }
+
+    @Test
+    void mostBorrowedBooks() throws Exception {
+        String l1 = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-4\"}").body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans/" + l1 + "/return", null);
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\"}");
+        post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-6\"}");
+        String cancelled = post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-2\",\"reserveOnly\":true}").body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans/" + cancelled + "/cancel", null);
+        String popular = get("/api/stats/popular?limit=2").body();
+        assertTrue(popular.startsWith("[{") && popular.indexOf("B-4") < popular.indexOf("B-6"), popular);
+        assertTrue(popular.contains("\"loans\":2") && !popular.contains("B-2"), popular);
+    }
 }

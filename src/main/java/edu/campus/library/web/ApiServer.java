@@ -80,6 +80,17 @@ public class ApiServer {
         get("/api/health", ctx -> ctx.json(Map.of("status", "ok", "store", store, "today", library.today().toString())));
 
         get("/api/stats", this::stats);
+        get("/api/stats/popular", ctx -> {
+            int limit = Integer.parseInt(orDefault(ctx.queryParam("limit"), "5"));
+            Map<String, Long> times = library.loans().stream()
+                    .filter(l -> !l.stateName().equals("CANCELLED"))
+                    .collect(java.util.stream.Collectors.groupingBy(Loan::bookId, java.util.stream.Collectors.counting()));
+            ctx.json(times.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .limit(Math.max(1, limit))
+                    .map(en -> Map.of("bookId", en.getKey(), "title", titleOf(en.getKey()), "loans", en.getValue()))
+                    .toList());
+        });
         get("/api/stats/sections", ctx -> {
             Map<String, long[]> counts = new java.util.TreeMap<>();
             for (CatalogEntry e : library.catalogueEntries()) {
@@ -322,6 +333,13 @@ public class ApiServer {
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("No book " + bookId));
         return BookView.of(entry, library.isAvailable(bookId));
+    }
+
+    private String titleOf(String bookId) {
+        return library.catalogueEntries().stream()
+                .filter(e -> e.book().id().equals(bookId))
+                .map(e -> e.book().title())
+                .findFirst().orElse("(deleted book)");
     }
 
     private MemberView memberView(Member m) {
