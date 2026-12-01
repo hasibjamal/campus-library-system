@@ -32,6 +32,16 @@ mvn -q compile exec:java -Dexec.args=--web        # then open http://localhost:7
 
 In VS Code: Run and Debug → **Website (SQLite) - http://localhost:7070** → F5, then open the address in a browser.
 
+**With Docker** (no Java or Maven needed on the computer):
+
+```bash
+docker compose up --build                     # then open http://localhost:7070
+LIBRARY_PASSWORD=secret docker compose up -d  # your own password, running in the background
+docker compose down                           # stop; the database stays in the library-data volume
+```
+
+Without Compose: `docker build -t campus-library .` then `docker run -p 7070:7070 -v library-data:/app/data campus-library`.
+
 **Sign in** as `librarian` with password `library123`. For a real deployment set your own password first: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
 API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-website-javalin-sqlite.md).
 

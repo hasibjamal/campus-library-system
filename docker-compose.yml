@@ -1,0 +1,17 @@
+# Start the website with:  docker compose up --build
+# then open http://localhost:7070 and sign in as librarian.
+services:
+  library:
+    build: .
+    image: campus-library
+    ports:
+      - "7070:7070"
+    environment:
+      # change this before showing the site to anyone else
+      LIBRARY_PASSWORD: ${LIBRARY_PASSWORD:-library123}
+    volumes:
+      - library-data:/app/data   # the SQLite database survives restarts and rebuilds
+    restart: unless-stopped
+
+volumes:
+  library-data:
