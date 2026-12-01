@@ -212,12 +212,12 @@ async function refresh() {
   if (!state.roomDate) state.roomDate = health.today;
   $('#today').textContent = health.today;
   $('#store').textContent = health.store + ' database';
-  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors] = await Promise.all([
+  const [stats, books, members, loans, rooms, reservations, todayRes, activity, tree, authors, sections] = await Promise.all([
     api('GET', '/api/stats'), api('GET', '/api/books'), api('GET', '/api/members'), api('GET', '/api/loans'),
     api('GET', '/api/rooms'), api('GET', '/api/reservations?date=' + state.roomDate),
     api('GET', '/api/reservations?date=' + health.today), api('GET', '/api/activity'),
-    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors')]);
-  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity });
+    api('GET', '/api/catalogue/tree'), api('GET', '/api/catalogue/authors'), api('GET', '/api/stats/sections')]);
+  Object.assign(state, { stats, books, members, loans, rooms, reservations, todayReservations: todayRes, activity, sections });
   renderDashboard();
   renderBooks();
   renderMembers();
@@ -266,6 +266,20 @@ function renderDashboard() {
       <span class="badge primary">${pad(r.startHour)}:00–${pad(r.endHour)}:00</span>
     </div>`).join('') : emptyState('calendar', 'No rooms booked today.');
   renderActivity(state.activity.slice(-6), $('#recent-activity'));
+  renderSectionChart();
+}
+
+function renderSectionChart() {
+  const max = Math.max(1, ...state.sections.map(s => s.books));
+  $('#section-chart').innerHTML = state.sections.length ? state.sections.map(s => `
+    <div class="bar-row" title="${esc(s.section)}: ${s.available} of ${s.books} books available">
+      <span class="bar-name">${esc(s.section)}</span>
+      <span class="bar-track" role="img" aria-label="${esc(s.section)}: ${s.available} of ${s.books} available">
+        <span class="bar-total" style="width:${s.books / max * 100}%"></span>
+        <span class="bar-avail" style="width:${s.available / max * 100}%"></span>
+      </span>
+      <span class="bar-value">${s.available}/${s.books}</span>
+    </div>`).join('') : emptyState('book', 'No books yet.');
 }
 $$('[data-quick]').forEach(b => b.addEventListener('click', () => ({
   loan: () => openNewLoan(), book: () => openBookForm(), member: () => openMemberForm(),
