@@ -39,7 +39,22 @@ const ICONS = {
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 const paintIcons = (root = document) => $$('[data-icon]', root).forEach(el => { if (!el.firstChild) el.innerHTML = icon(el.dataset.icon); });
 
+let pending = 0;
+function loading(delta) {
+  pending = Math.max(0, pending + delta);
+  $('#loading').hidden = pending === 0;
+}
+
 async function api(method, path, body, raw = false) {
+  loading(+1);
+  try {
+    return await request(method, path, body, raw);
+  } finally {
+    loading(-1);
+  }
+}
+
+async function request(method, path, body, raw) {
   const options = { method, headers: {} };
   if (body !== undefined) {
     options.body = raw ? body : JSON.stringify(body);
