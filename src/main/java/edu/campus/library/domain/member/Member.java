@@ -41,6 +41,12 @@ public final class Member implements Identifiable, Serializable {
         if (newEmail == null || !newEmail.contains("@")) {
             throw new IllegalArgumentException("A valid e-mail is required");
         }
+        if (newName.trim().length() > 100) {
+            throw new IllegalArgumentException("Name is longer than 100 characters");
+        }
+        if (newEmail.trim().length() > 254) {
+            throw new IllegalArgumentException("E-mail is longer than 254 characters");
+        }
         this.name = newName.trim();
         this.email = newEmail.trim();
     }

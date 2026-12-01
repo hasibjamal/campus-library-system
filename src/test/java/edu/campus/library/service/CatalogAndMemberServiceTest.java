@@ -37,6 +37,13 @@ class CatalogAndMemberServiceTest {
     }
 
     @Test
+    void overlongTextIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> w.catalog.addBook("Art", "t".repeat(201), "A", 2000));
+        assertThrows(IllegalArgumentException.class, () -> w.catalog.updateBook("B-1", "Title", "a".repeat(201), 2000));
+        assertEquals(200, w.catalog.addBook("Art", "t".repeat(200), "A", 2000).title().length());
+    }
+
+    @Test
     void searchMatchesTitleOrAuthorIgnoringCase() {
         assertEquals(1, w.catalog.search("book 3").size());
         assertEquals(1, w.catalog.search("AUTHOR 5").size());

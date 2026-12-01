@@ -80,9 +80,14 @@ public class CatalogService {
         repository.saveRoot(root);
     }
 
+    private static final int MAX_TEXT = 200;
+
     private static String required(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " is required");
+        }
+        if (value.trim().length() > MAX_TEXT) {
+            throw new IllegalArgumentException(field + " is longer than " + MAX_TEXT + " characters");
         }
         return value.trim();
     }
