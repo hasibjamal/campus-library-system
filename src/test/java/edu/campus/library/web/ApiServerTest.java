@@ -270,4 +270,12 @@ class ApiServerTest {
         assertEquals(201, post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").status());
         assertEquals(400, call("PUT", "/api/members/M-1/active", "{}").status());
     }
+
+    @Test
+    void statsPerTopLevelSection() throws Exception {
+        Res before = get("/api/stats/sections");
+        assertTrue(before.has("\"section\":\"Science\"") && before.has("\"section\":\"Humanities\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-5\"}");
+        assertTrue(get("/api/stats/sections").has("{\"section\":\"Humanities\",\"books\":2,\"available\":1}"));
+    }
 }

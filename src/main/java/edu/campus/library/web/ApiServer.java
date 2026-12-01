@@ -80,6 +80,26 @@ public class ApiServer {
         get("/api/health", ctx -> ctx.json(Map.of("status", "ok", "store", store, "today", library.today().toString())));
 
         get("/api/stats", this::stats);
+        get("/api/stats/sections", ctx -> {
+            Map<String, long[]> counts = new java.util.TreeMap<>();
+            for (CatalogEntry e : library.catalogueEntries()) {
+                String top = e.sectionPath().isEmpty() ? "(root)" : e.sectionPath().split("/")[0];
+                long[] c = counts.computeIfAbsent(top, k -> new long[2]);
+                c[0]++;
+                if (library.isAvailable(e.book().id())) {
+                    c[1]++;
+                }
+            }
+            ctx.json(counts.entrySet().stream()
+                    .map(en -> {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("section", en.getKey());
+                        row.put("books", en.getValue()[0]);
+                        row.put("available", en.getValue()[1]);
+                        return row;
+                    })
+                    .toList());
+        });
 
         // catalogue (CRUD on books)
         get("/api/books", this::listBooks);
