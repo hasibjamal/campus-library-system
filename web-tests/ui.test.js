@@ -31,6 +31,7 @@ let m0;
 const notices = [];
 const accounts = [{ username: 'librarian', role: 'LIBRARIAN', memberId: null, createdOn: '2026-08-01' },
   { username: 'aigerim', role: 'MEMBER', memberId: 'M-1', createdOn: '2026-08-20' }];
+const rangeCalls = [];
 let signedIn = true, passwordChanges = 0, who = 'librarian';
 const reportCalls = [];
 function handle(method, path, body) {
@@ -135,6 +136,10 @@ function handle(method, path, body) {
   }
   if (p === '/api/loans/overdue-scan') return json(200, []);
   if (p === '/api/rooms') return json(200, [{ id: 'RM-1', name: 'Study Room A', capacity: 4, staffOnly: false }, { id: 'RM-3', name: 'Faculty Seminar Room', capacity: 20, staffOnly: true }]);
+  if (p === '/api/reservations' && method === 'GET' && new URLSearchParams(q).get('from')) {
+    const sp = new URLSearchParams(q); rangeCalls.push(sp.get('from') + '..' + sp.get('to'));
+    return json(200, res.filter(r => r.date >= sp.get('from') && r.date <= sp.get('to')));
+  }
   if (p === '/api/reservations' && method === 'GET') { const d = new URLSearchParams(q || '').get('date'); return json(200, res.filter(r => r.date === d)); }
   if (p === '/api/reservations' && method === 'POST') {
     if (body.roomId === 'RM-3') return json(403, { error: 'Room Faculty Seminar Room is for staff only' });
@@ -512,6 +517,23 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#book-grid [data-book-details="B-1"]'));
   check('details show copies and isbn', $('#modal-body').textContent.includes('3 of 3 on the shelf') && $('#modal-body').textContent.includes('9780201633610'));
   $('#modal-form [data-close].btn').click();
+
+  // week calendar
+  const isoPlus = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const monday = (() => { const d = new Date(today + 'T00:00:00Z'); return isoPlus(today, -((d.getUTCDay() + 6) % 7)); })();
+  click($('#nav [data-view="rooms"]'));
+  res.push({ id: 'R-801', roomId: 'RM-1', roomName: 'Study Room A', memberId: 'M-1', date: isoPlus(monday, 2), startHour: 9, endHour: 11, purpose: 'group work' });
+  click($('#day-today')); await tick(); await tick();
+  click($('#room-mode [data-mode="week"]')); await tick(); await tick();
+  check('week view asks for Monday to Sunday', rangeCalls[rangeCalls.length - 1] === monday + '..' + isoPlus(monday, 6));
+  check('week has seven days', $$('#schedule .week-day').length === 7 && $('#schedule .week-day.today') !== null);
+  check('booking in its day', $$('#schedule .week-day')[2].textContent.includes('Study Room A') && $$('#schedule .week-day')[2].textContent.includes('09–11'));
+  click($('#day-next')); await tick(); await tick(); await tick();
+  check('next week', rangeCalls[rangeCalls.length - 1] === isoPlus(monday, 7) + '..' + isoPlus(monday, 13));
+  click($('#day-prev')); await tick(); await tick(); await tick();
+  click($$('#schedule [data-week-day]')[2]); await tick(); await tick();
+  check('click a day opens it', $('#room-date').value === isoPlus(monday, 2) && $('#room-mode [data-mode="day"]').classList.contains('on'));
+  res.pop(); click($('#day-today')); await tick(); await tick();
 
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);

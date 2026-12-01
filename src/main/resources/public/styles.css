@@ -444,3 +444,15 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .notices .sub { font-size: 12px; color: var(--muted); }
 .notices.compact li { padding: 8px 0; }
 .notices.compact .notice-body { font-size: 13px; color: var(--muted); }
+
+/* week calendar */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.week-day { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 180px; }
+.week-day.today { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.week-head { all: unset; cursor: pointer; font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; padding: 2px 2px 6px; border-bottom: 1px solid var(--border); }
+.week-head .count { background: var(--mute-soft); color: var(--muted); border-radius: 999px; padding: 0 7px; font-size: 11px; }
+.week-slot { all: unset; cursor: pointer; background: var(--primary-soft); color: var(--text); border-left: 3px solid var(--primary); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.35; }
+.week-slot:hover { filter: brightness(.97); }
+.week-slot .sub { display: block; color: var(--muted); }
+.week-free { padding: 4px 2px; }
+@media (max-width: 900px) { .week { grid-template-columns: minmax(0, 1fr); } .week-day { min-height: 0; } }

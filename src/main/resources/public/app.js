@@ -205,7 +205,7 @@ const TITLES = {
   books: ['Catalogue', 'Search, add, edit and remove books'],
   members: ['Members', 'Students and staff who use the library'],
   loans: ['Loans', 'Reservations, borrowed books, returns and fines'],
-  rooms: ['Study rooms', 'Daily schedule and bookings'],
+  rooms: ['Study rooms', 'Day or week schedule and bookings'],
   reports: ['Reports', 'Lending, fines and room use month by month'],
   accounts: ['Accounts', 'Who can sign in to the website'],
   notices: ['Notices', 'Every message sent to members, newest first'],
@@ -945,8 +945,37 @@ const runOverdueScan = () => act(() => api('POST', '/api/loans/overdue-scan'),
 $('#scan-overdue').addEventListener('click', runOverdueScan);
 
 // ------------------------------------------------------------------ rooms
+state.roomMode = 'day';
+/** Monday of the week that contains the given yyyy-MM-dd day. */
+function mondayOf(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+function addDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+async function renderWeek() {
+  const start = mondayOf(state.roomDate);
+  const list = await api('GET', `/api/reservations?from=${start}&to=${addDays(start, 6)}`);
+  state.weekReservations = list;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  $('#schedule').innerHTML = `<div class="week">${days.map(day => {
+    const items = list.filter(r => r.date === day);
+    const label = new Date(day + 'T00:00:00Z').toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return `<div class="week-day ${day === state.today ? 'today' : ''}">
+      <button class="week-head" data-week-day="${day}" title="Open this day">${esc(label)}<span class="count">${items.length}</span></button>
+      ${items.map(r => `<button class="week-slot" data-cancel-room="${esc(r.id)}" title="Click to cancel">
+        <b>${pad(r.startHour)}–${pad(r.endHour)}</b> ${esc(r.roomName)}<span class="sub">${esc(memberName(r.memberId))}</span></button>`).join('')
+        || '<span class="muted small week-free">Free</span>'}
+    </div>`;
+  }).join('')}</div>`;
+}
 function renderSchedule() {
   $('#room-date').value = state.roomDate;
+  if (state.roomMode === 'week') { renderWeek().catch(ex => toast(ex.message, true)); return; }
   const hours = Array.from({ length: 14 }, (_, i) => 8 + i);
   const rows = state.rooms.map(room => {
     const slots = state.reservations.filter(r => r.roomId === room.id).map(r => {
@@ -962,9 +991,7 @@ function renderSchedule() {
     <div class="sched-hours"><div></div><div class="hours">${hours.map(h => `<span>${pad(h)}:00</span>`).join('')}</div></div>${rows}</div>`;
 }
 function shiftDay(days) {
-  const d = new Date(state.roomDate);
-  d.setDate(d.getDate() + days);
-  state.roomDate = d.toISOString().slice(0, 10);
+  state.roomDate = addDays(state.roomDate, state.roomMode === 'week' ? days * 7 : days);
   refresh().catch(e => toast(e.message, true));
 }
 $('#day-prev').addEventListener('click', () => shiftDay(-1));
@@ -972,11 +999,25 @@ $('#day-next').addEventListener('click', () => shiftDay(1));
 $('#day-today').addEventListener('click', () => { state.roomDate = state.today; refresh(); });
 $('#room-date').addEventListener('change', (e) => { state.roomDate = e.target.value || state.today; refresh(); });
 $('#schedule').addEventListener('click', (e) => {
+  const day = e.target.closest('[data-week-day]');
+  if (day) { state.roomDate = day.dataset.weekDay; setRoomMode('day'); refresh(); return; }
   const t = e.target.closest('[data-cancel-room]');
   if (!t) return;
-  const r = state.reservations.find(x => x.id === t.dataset.cancelRoom);
+  const r = [...state.reservations, ...(state.weekReservations || [])].find(x => x.id === t.dataset.cancelRoom);
   confirmDialog('Cancel booking?', `${r.roomName}, ${r.date} ${pad(r.startHour)}:00–${pad(r.endHour)}:00 for ${memberName(r.memberId)}. You can undo this.`, 'Cancel booking',
     async () => { await api('DELETE', '/api/reservations/' + r.id); toast('Booking cancelled', false, undoAction); });
+});
+function setRoomMode(mode) {
+  state.roomMode = mode;
+  $$('#room-mode button').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+  $('#day-prev').title = mode === 'week' ? 'Previous week' : 'Previous day';
+  $('#day-next').title = mode === 'week' ? 'Next week' : 'Next day';
+}
+$('#room-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  setRoomMode(b.dataset.mode);
+  renderSchedule();
 });
 function openBookRoom() {
   openModal({
