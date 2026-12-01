@@ -291,4 +291,15 @@ class ApiServerTest {
         assertTrue(popular.startsWith("[{") && popular.indexOf("B-4") < popular.indexOf("B-6"), popular);
         assertTrue(popular.contains("\"loans\":2") && !popular.contains("B-2"), popular);
     }
+
+    @Test
+    void loansDueSoonAndOverdue() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-2\"}");
+        assertEquals("[]", get("/api/loans/due?days=3").body());
+        post("/api/clock/advance", "{\"days\":12}");
+        Res soon = get("/api/loans/due?days=3");
+        assertTrue(soon.has("\"bookId\":\"B-1\"") && !soon.has("\"bookId\":\"B-2\""), "student due in 2 days, staff in 16");
+        assertEquals(400, get("/api/loans/due?days=abc").status());
+    }
 }

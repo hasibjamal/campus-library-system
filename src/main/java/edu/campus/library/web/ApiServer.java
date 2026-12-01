@@ -178,6 +178,16 @@ public class ApiServer {
 
         // loans (create, read, update through state transitions)
         get("/api/loans", this::listLoans);
+        get("/api/loans/due", ctx -> {
+            int days = Integer.parseInt(orDefault(ctx.queryParam("days"), "3"));
+            LocalDate limit = library.today().plusDays(Math.max(0, days));
+            ctx.json(library.loans().stream()
+                    .filter(l -> l.stateName().equals("OVERDUE")
+                            || (l.stateName().equals("BORROWED") && l.dueDate() != null && !l.dueDate().isAfter(limit)))
+                    .sorted(Comparator.comparing(Loan::dueDate))
+                    .map(this::loanView)
+                    .toList());
+        });
         get("/api/loans/{id}", ctx -> ctx.json(loanView(library.loan(ctx.pathParam("id")))));
         post("/api/loans", this::createLoan);
         post("/api/loans/{id}/pickup", ctx -> ctx.json(loanView(library.pickUp(ctx.pathParam("id")))));
