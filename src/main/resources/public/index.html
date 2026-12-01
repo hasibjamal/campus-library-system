@@ -95,6 +95,7 @@
           <div class="segmented" id="book-availability">
             <button data-filter="" class="on">All</button><button data-filter="available">Available</button><button data-filter="loaned">On loan</button>
           </div>
+          <a class="btn" href="/api/export/books.csv" download id="export-books"><span data-icon="download"></span>Export</a>
           <button class="btn" id="open-import"><span data-icon="upload"></span>Import</button>
           <button class="btn primary" id="open-add-book"><span data-icon="plus"></span>Add book</button>
         </div>
@@ -128,6 +129,7 @@
         <div class="toolbar">
           <div class="segmented" id="loan-state"></div>
           <span class="grow"></span>
+          <a class="btn" href="/api/export/loans.csv" download id="export-loans"><span data-icon="download"></span>Export</a>
           <button class="btn" id="scan-overdue"><span data-icon="bell"></span>Overdue scan</button>
           <button class="btn primary" id="open-new-loan"><span data-icon="swap"></span>New loan</button>
         </div>
