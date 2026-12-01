@@ -13,10 +13,11 @@ public final class Dtos {
     }
 
     public record BookView(String id, String title, String author, int year, String section, boolean available,
-                           int waitlist, String description, String coverUrl) {
-        static BookView of(CatalogEntry e, boolean available, int waitlist) {
+                           int waitlist, String description, String coverUrl, String isbn, int copies, int copiesFree) {
+        static BookView of(CatalogEntry e, int copiesFree, int waitlist) {
             return new BookView(e.book().id(), e.book().title(), e.book().author(), e.book().year(),
-                    e.sectionPath(), available, waitlist, e.book().description(), e.book().coverUrl());
+                    e.sectionPath(), copiesFree > 0, waitlist, e.book().description(), e.book().coverUrl(),
+                    e.book().isbn(), e.book().copies(), copiesFree);
         }
     }
 
@@ -37,7 +38,7 @@ public final class Dtos {
 
     /** description and coverUrl are optional; on PUT, leaving them out keeps the current values. */
     public record BookInput(String section, String title, String author, Integer year,
-                            String description, String coverUrl) {
+                            String description, String coverUrl, String isbn, Integer copies) {
     }
 
     public record MemberView(String id, String name, String email, String type, boolean active,

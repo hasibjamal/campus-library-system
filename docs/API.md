@@ -21,15 +21,41 @@ Every `/api/...` address except the ones below needs a signed-in librarian: the 
 | POST | `/api/auth/login` | `{"username":"librarian","password":"…"}` | returns `{"username","token"}` and sets the cookie; 401 on a wrong password |
 | POST | `/api/auth/logout` | – | ends the session |
 | GET | `/api/auth/me` | – | `{"username","loginRequired"}`, or 401 when signed out |
+| POST | `/api/auth/signup` | `{"username":"aigerim","password":"…","memberId":"M-1","email":"aigerim@campus.edu"}` | member sign-up; member id and e-mail must match the records; one account per member |
+| POST | `/api/auth/password` | `{"oldPassword":"…","newPassword":"…"}` | ends your other sessions and returns a fresh token |
 | GET | `/api/health`, `/api/openapi.json` | – | always public |
+
+Member accounts get **403** everywhere except `/api/me/...`.
+
+## Accounts (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/accounts` | – | every login with role, member id and creation date (never the password hash) |
+| POST | `/api/accounts` | `{"username":"dana","password":"…"}` | adds a librarian |
+| DELETE | `/api/accounts/{username}` | – | signs the user out; 409 for the last librarian |
+
+## Member portal (member accounts)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/me` | – | `member`, `loans`, `holds`, `notices`, `today` for the signed-in member |
+| GET | `/api/me/books?q=&available=` | – | browse the catalogue |
+| POST | `/api/me/reservations` | `{"bookId":"B-1"}` | reserve a book on the shelf for yourself |
+| POST | `/api/me/loans/{id}/renew` · `/cancel` | – | only your own loans (404 otherwise) |
+| POST | `/api/me/holds` · DELETE `/api/me/holds/{id}` | `{"bookId":"B-2"}` | join or leave a waitlist |
+
+## Notices
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/notices?memberId=&channel=email\|sms` | every message sent to members, newest first (recorded by the `LoggedChannel` decorator) |
 
 ## Books (CRUD)
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/books?q=&sort=&order=&available=` | – | list; `q` searches title, author, section; `sort=id\|title\|author\|year`, `order=asc\|desc`, `available=true\|false`; each book also has `waitlist` (readers waiting), `description`, `coverUrl` |
+| GET | `/api/books?q=&sort=&order=&available=` | – | list; `q` searches title, author, section; `sort=id\|title\|author\|year`, `order=asc\|desc`, `available=true\|false`; each book also has `waitlist` (readers waiting), `description`, `coverUrl`, `isbn`, `copies` and `copiesFree`; `q` also matches part of an ISBN |
 | GET | `/api/books/{id}` | – | one book |
-| POST | `/api/books` | `{"section":"Science/Computing","title":"…","author":"…","year":2020,"description":"…","coverUrl":"https://…"}` | missing sections are created; `description` (≤ 1000 characters) and `coverUrl` (http/https) are optional |
-| PUT | `/api/books/{id}` | `{"title":"…","author":"…","year":2021}` | add `description` / `coverUrl` to change them; leave them out to keep them, send `""` to clear |
+| GET | `/api/books/isbn/{isbn}` | – | find by ISBN, dashes allowed |
+| POST | `/api/books` | `{"section":"Science/Computing","title":"…","author":"…","year":2020,"description":"…","coverUrl":"https://…"}` | missing sections are created; `description` (≤ 1000 characters), `coverUrl` (http/https), `isbn` (valid check digit, unique) and `copies` (1–99, default 1) are optional |
+| PUT | `/api/books/{id}` | `{"title":"…","author":"…","year":2021}` | add `description` / `coverUrl` / `isbn` / `copies` to change them; leave them out to keep them; copies cannot go below the number out (409) |
 | DELETE | `/api/books/{id}` | – | 409 if reserved or on loan |
 | POST | `/api/books/import?format=csv\|tsv` | file content as text | Template Method importers |
 | GET | `/api/catalogue/tree` | – | text tree (Visitor) |

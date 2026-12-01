@@ -139,6 +139,19 @@ public class LibraryFacade {
         return catalog.addBook(sectionPath, title, author, year, description, coverUrl);
     }
 
+    /** Adds a book with all its fields; ISBN and copies are checked before anything is saved. */
+    public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl,
+                        String isbn, int copies) {
+        String clean = CatalogService.cleanIsbn(isbn);
+        CatalogService.checkCopies(copies);
+        catalog.findByIsbn(clean).ifPresent(b -> {
+            throw new IllegalStateException("ISBN " + clean + " already belongs to " + b.id() + " \"" + b.title()
+                    + "\"; add copies to that book instead");
+        });
+        Book added = catalog.addBook(sectionPath, title, author, year, description, coverUrl);
+        return clean.isEmpty() && copies == 1 ? added : catalog.setStock(added.id(), clean, copies);
+    }
+
     /** Sets ISBN and copies; there can never be fewer copies than are out right now. */
     public Book setBookStock(String bookId, String isbn, int copies) {
         int out = loans.copiesOut(bookId);

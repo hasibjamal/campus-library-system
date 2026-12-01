@@ -120,7 +120,7 @@ public class CatalogService {
         return clean.isEmpty() ? Optional.empty() : root().books().filter(b -> clean.equals(b.isbn())).findFirst();
     }
 
-    static void checkCopies(int copies) {
+    public static void checkCopies(int copies) {
         if (copies < 1 || copies > MAX_COPIES) {
             throw new IllegalArgumentException("Copies must be between 1 and " + MAX_COPIES);
         }

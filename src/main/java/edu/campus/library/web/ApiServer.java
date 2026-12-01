@@ -246,6 +246,8 @@ public class ApiServer {
         get("/api/books", this::listBooks);
         get("/api/books/{id}", ctx -> ctx.json(bookView(ctx.pathParam("id"))));
         post("/api/books", this::createBook);
+        get("/api/books/isbn/{isbn}", ctx -> ctx.json(bookView(library.findByIsbn(ctx.pathParam("isbn"))
+                .orElseThrow(() -> new NoSuchElementException("No book with ISBN " + ctx.pathParam("isbn"))).id())));
         put("/api/books/{id}", this::updateBook);
         delete("/api/books/{id}", ctx -> {
             library.deleteBook(ctx.pathParam("id"));
@@ -502,13 +504,15 @@ public class ApiServer {
     private void listBooks(Context ctx) {
         String q = ctx.queryParam("q");
         String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+        String digits = needle.replaceAll("[\\s-]", "");
         String available = ctx.queryParam("available");
         List<BookView> books = library.catalogueEntries().stream()
                 .filter(e -> needle.isEmpty()
                         || e.book().title().toLowerCase(Locale.ROOT).contains(needle)
                         || e.book().author().toLowerCase(Locale.ROOT).contains(needle)
-                        || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle))
-                .map(e -> BookView.of(e, library.isAvailable(e.book().id()), library.waitlistFor(e.book().id()).size()))
+                        || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle)
+                        || (digits.length() >= 4 && e.book().isbn().toLowerCase(Locale.ROOT).contains(digits)))
+                .map(e -> BookView.of(e, library.copiesFree(e.book().id()), library.waitlistFor(e.book().id()).size()))
                 .filter(v -> available == null || v.available() == Boolean.parseBoolean(available))
                 .toList();
         String sort = ctx.queryParam("sort");
@@ -540,13 +544,17 @@ public class ApiServer {
     private void createBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
         Book b = library.addBook(required(in.section(), "section"), in.title(), in.author(), required(in.year(), "year"),
-                in.description(), in.coverUrl());
+                in.description(), in.coverUrl(), in.isbn(), in.copies() == null ? 1 : in.copies());
         ctx.status(201).json(bookView(b.id()));
     }
 
     private void updateBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
         Book b = library.updateBook(ctx.pathParam("id"), in.title(), in.author(), required(in.year(), "year"));
+        if (in.isbn() != null || in.copies() != null) {
+            library.setBookStock(b.id(), in.isbn() != null ? in.isbn() : b.isbn(),
+                    in.copies() != null ? in.copies() : b.copies());
+        }
         if (in.description() != null || in.coverUrl() != null) {
             library.setBookDetails(b.id(), in.description() != null ? in.description() : b.description(),
                     in.coverUrl() != null ? in.coverUrl() : b.coverUrl());
@@ -618,7 +626,7 @@ public class ApiServer {
                 .filter(e -> e.book().id().equals(bookId))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("No book " + bookId));
-        return BookView.of(entry, library.isAvailable(bookId), library.waitlistFor(bookId).size());
+        return BookView.of(entry, library.copiesFree(bookId), library.waitlistFor(bookId).size());
     }
 
     private String titleOf(String bookId) {

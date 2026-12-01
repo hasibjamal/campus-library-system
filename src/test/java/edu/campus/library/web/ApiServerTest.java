@@ -404,4 +404,28 @@ class ApiServerTest {
         assertTrue(get("/api/notices?channel=sms").has("\"channel\":\"sms\"") && !get("/api/notices?channel=sms").has("\"email\""));
         assertEquals("[]", get("/api/notices?memberId=M-2").body());
     }
+
+    @Test
+    void isbnAndCopiesOverHttp() throws Exception {
+        Res created = post("/api/books", "{\"section\":\"Science/Computing\",\"title\":\"Refactoring\",\"author\":\"Martin Fowler\","
+                + "\"year\":1999,\"isbn\":\"978-0-201-48567-7\",\"copies\":2}");
+        assertEquals(201, created.status(), created.body());
+        assertTrue(created.has("\"isbn\":\"9780201485677\"") && created.has("\"copies\":2") && created.has("\"copiesFree\":2"));
+        String id = created.body().replaceAll(".*\"id\":\"(B-\\d+)\".*", "$1");
+        assertTrue(get("/api/books/isbn/978-0201485677").has("\"id\":\"" + id + "\""));
+        assertTrue(get("/api/books?q=485677").has("\"id\":\"" + id + "\""), "search finds part of an ISBN");
+
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"" + id + "\"}");
+        Res one = get("/api/books/" + id);
+        assertTrue(one.has("\"copiesFree\":1") && one.has("\"available\":true"));
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"" + id + "\"}").status());
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"" + id + "\"}").status());
+        assertEquals(409, call("PUT", "/api/books/" + id, "{\"title\":\"Refactoring\",\"author\":\"Martin Fowler\",\"year\":1999,\"copies\":1}").status(),
+                "two copies are out");
+        assertTrue(call("PUT", "/api/books/" + id, "{\"title\":\"Refactoring\",\"author\":\"Martin Fowler\",\"year\":1999,\"copies\":3}")
+                .has("\"copiesFree\":1"));
+        assertEquals(400, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"isbn\":\"123\"}").status());
+        assertEquals(409, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"isbn\":\"9780201485677\"}").status());
+        assertEquals(404, get("/api/books/isbn/9780306406157").status());
+    }
 }
