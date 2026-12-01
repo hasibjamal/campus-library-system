@@ -403,9 +403,18 @@ public class ApiServer {
         app.exception(DateTimeParseException.class, (e, ctx) -> error(ctx, 400, "Dates must look like 2026-12-01"));
         app.exception(HttpResponseException.class, (e, ctx) -> error(ctx, e.getStatus(), e.getMessage()));
         app.exception(Exception.class, (e, ctx) -> error(ctx, 500, "Unexpected error: " + e.getMessage()));
+        // unknown /api addresses answer in JSON like every other API error, not with an HTML page
+        app.error(404, ctx -> {
+            if (ctx.path().startsWith("/api/") && ctx.attribute(ERROR_SENT) == null) {
+                error(ctx, 404, "No API endpoint " + ctx.path());
+            }
+        });
     }
 
+    private static final String ERROR_SENT = "library.errorSent";
+
     private static void error(Context ctx, int status, String message) {
+        ctx.attribute(ERROR_SENT, Boolean.TRUE);
         ctx.status(status).json(new ErrorView(status, message == null ? "error" : message));
     }
 

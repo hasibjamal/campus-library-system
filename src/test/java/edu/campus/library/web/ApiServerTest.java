@@ -304,4 +304,13 @@ class ApiServerTest {
         assertTrue(soon.has("\"bookId\":\"B-1\"") && !soon.has("\"bookId\":\"B-2\""), "student due in 2 days, staff in 16");
         assertEquals(400, get("/api/loans/due?days=abc").status());
     }
+
+    @Test
+    void unknownApiAddressesAnswerWithJson() throws Exception {
+        Res missing = get("/api/does-not-exist");
+        assertEquals(404, missing.status());
+        assertTrue(missing.has("\"error\":\"No API endpoint /api/does-not-exist\""));
+        Res notFoundBook = get("/api/books/B-404");
+        assertTrue(notFoundBook.has("\"error\":\"No book B-404\""), "domain 404 keeps its own message");
+    }
 }
