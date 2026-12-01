@@ -22,10 +22,15 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
+let signedIn = true;
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
   const [p, q] = path.split('?');
   const json = (status, data) => ({ status, data });
+  if (p === '/api/auth/me') return signedIn ? json(200, { username: 'librarian', loginRequired: true }) : json(401, { error: 'Please sign in' });
+  if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
+  if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
+  if (!signedIn) return json(401, { error: 'Please sign in' });
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -329,6 +334,17 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
   check('overdue row tinted', $$('#loan-rows tr.row-late').length >= 1);
   loans.pop(); click($('#undo')); await tick(); await tick();
+
+  // sign-in
+  check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
+  click($('#logout')); await tick();
+  check('sign out shows login', !$('#login-screen').hidden);
+  $('#login-pass').value = 'nope';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('wrong password message', !$('#login-error').hidden && $('#login-error').textContent.includes('Wrong'));
+  $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
 
   check('no script errors ' + JSON.stringify(errors), errors.length === 0);
   console.log(results.join('\n'));
