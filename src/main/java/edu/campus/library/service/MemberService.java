@@ -31,6 +31,16 @@ public class MemberService {
         return members.save(m);
     }
 
+    public Member setActive(String id, boolean active) {
+        Member m = get(id);
+        if (active) {
+            m.activate();
+        } else {
+            m.deactivate();
+        }
+        return members.save(m);
+    }
+
     public void delete(String id) {
         get(id);
         members.deleteById(id);

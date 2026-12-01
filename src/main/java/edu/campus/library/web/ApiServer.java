@@ -9,6 +9,7 @@ import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
 import edu.campus.library.service.eligibility.LoanRefusedException;
+import edu.campus.library.web.Dtos.ActiveInput;
 import edu.campus.library.web.Dtos.AdvanceInput;
 import edu.campus.library.web.Dtos.BookInput;
 import edu.campus.library.web.Dtos.BookView;
@@ -129,6 +130,10 @@ public class ApiServer {
         put("/api/members/{id}", ctx -> {
             MemberInput in = body(ctx, MemberInput.class);
             ctx.json(memberView(library.updateMember(ctx.pathParam("id"), in.name(), in.email())));
+        });
+        put("/api/members/{id}/active", ctx -> {
+            ActiveInput in = body(ctx, ActiveInput.class);
+            ctx.json(memberView(library.setMemberActive(ctx.pathParam("id"), required(in.active(), "active"))));
         });
         delete("/api/members/{id}", ctx -> {
             library.deleteMember(ctx.pathParam("id"));

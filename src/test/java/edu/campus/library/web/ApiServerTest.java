@@ -258,4 +258,16 @@ class ApiServerTest {
         assertTrue(loans.body().startsWith("id,book,member,state,created,due,returned,fine"));
         assertTrue(loans.has("Clean Architecture,Aigerim Sadykova,BORROWED,2026-09-01,2026-09-15,,0.00"));
     }
+
+    @Test
+    void deactivatedMemberCannotBorrowOrBookUntilReactivated() throws Exception {
+        assertTrue(call("PUT", "/api/members/M-1/active", "{\"active\":false}").has("\"active\":false"));
+        Res loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertEquals(409, loan.status());
+        assertTrue(loan.has("not active"));
+        assertEquals(403, post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"from\":9,\"to\":10}").status());
+        assertTrue(call("PUT", "/api/members/M-1/active", "{\"active\":true}").has("\"active\":true"));
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").status());
+        assertEquals(400, call("PUT", "/api/members/M-1/active", "{}").status());
+    }
 }

@@ -70,6 +70,10 @@ public final class Member implements Identifiable, Serializable {
         active = false;
     }
 
+    public void activate() {
+        active = true;
+    }
+
     public BigDecimal fineBalance() {
         return fineBalance;
     }

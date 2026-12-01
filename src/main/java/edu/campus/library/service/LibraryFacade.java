@@ -121,6 +121,11 @@ public class LibraryFacade {
         return members.register(name, email, type);
     }
 
+    /** Inactive members cannot borrow or book rooms (eligibility chain and proxy). */
+    public Member setMemberActive(String id, boolean active) {
+        return members.setActive(id, active);
+    }
+
     public Member updateMember(String id, String name, String email) {
         return members.update(id, name, email);
     }
