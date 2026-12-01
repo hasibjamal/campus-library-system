@@ -273,6 +273,39 @@
   </div>
 </div>
 
+<!-- MEMBER PORTAL: what a member account sees -->
+<div class="portal" id="portal" hidden>
+  <header class="portal-head">
+    <div class="brand-mark" aria-hidden="true"><span data-icon="book"></span></div>
+    <div class="grow">
+      <div class="portal-title">Campus Library</div>
+      <div class="muted small" id="portal-hello"></div>
+    </div>
+    <button class="btn small" id="portal-password"><span data-icon="lock"></span>Password</button>
+    <button class="btn small" id="portal-logout"><span data-icon="logout"></span>Sign out</button>
+  </header>
+  <main class="portal-main">
+    <div class="kpis" id="portal-kpis"></div>
+    <div class="portal-grid">
+      <section class="card">
+        <div class="card-head"><h2>My loans</h2><span class="muted small" id="portal-today"></span></div>
+        <div id="portal-loans"></div>
+        <details class="portal-history"><summary>Past loans</summary><div id="portal-history"></div></details>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>My waitlist</h2></div>
+        <ul class="portal-list" id="portal-holds"></ul>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Find a book</h2>
+        <label class="search"><span data-icon="search"></span><input id="portal-search" type="search" placeholder="Title or author" aria-label="Search books"></label>
+      </div>
+      <ul class="portal-list" id="portal-books"></ul>
+    </section>
+  </main>
+</div>
+
 <!-- generic modal -->
 <div class="modal-backdrop" id="modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">

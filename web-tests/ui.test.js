@@ -26,14 +26,19 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
-let signedIn = true, passwordChanges = 0;
+let signedIn = true, passwordChanges = 0, who = 'librarian';
 const reportCalls = [];
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
   const [p, q] = path.split('?');
   const json = (status, data) => ({ status, data });
-  if (p === '/api/auth/me') return signedIn ? json(200, { username: 'librarian', loginRequired: true }) : json(401, { error: 'Please sign in' });
-  if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
+  if (p === '/api/auth/me') return signedIn ? json(200, { username: who, role: who === 'aigerim' ? 'MEMBER' : 'LIBRARIAN', memberId: who === 'aigerim' ? 'M-1' : null, loginRequired: true }) : json(401, { error: 'Please sign in' });
+  if (p === '/api/auth/login') {
+    const okPass = body.username === 'aigerim' ? 'reading-rocks' : 'library123';
+    if (body.password !== okPass) return json(401, { error: 'Wrong username or password' });
+    signedIn = true; who = body.username;
+    return json(200, { username: who, role: who === 'aigerim' ? 'MEMBER' : 'LIBRARIAN', memberId: who === 'aigerim' ? 'M-1' : null, token: 't' });
+  }
   if (p === '/api/auth/signup') {
     const m = members.find(x => x.id === body.memberId && x.email === body.email);
     if (!m) return json(400, { error: 'Member id and e-mail do not match our records' });
@@ -42,6 +47,15 @@ function handle(method, path, body) {
   if (p === '/api/auth/password') { if (body.oldPassword !== 'library123') return json(400, { error: 'The current password is wrong' }); passwordChanges++; return json(200, { changed: true, token: 't' }); }
   if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
   if (!signedIn) return json(401, { error: 'Please sign in' });
+  if (who === 'aigerim' && !p.startsWith('/api/me')) return json(403, { error: 'This part of the library is for librarians' });
+  if (p === '/api/me') return json(200, { member: memberView(members[0]), today, loans: loans.filter(l => l.memberId === 'M-1').map(loanView),
+    holds: waitlist.filter(h => h.memberId === 'M-1').map(holdView) });
+  if (p === '/api/me/books') return json(200, books.map(bookView));
+  if (p === '/api/me/reservations') { const l = { id: 'L-' + (++seq), bookId: body.bookId, memberId: 'M-1', state: 'RESERVED', dueDate: null, fine: '0.00', renewals: 0 }; loans.push(l); return json(201, loanView(l)); }
+  if ((m0 = p.match(/^\/api\/me\/loans\/(L-\d+)\/renew$/))) { const l = loans.find(x => x.id === m0[1]); l.dueDate = '2026-09-29'; l.renewals = 1; return json(200, loanView(l)); }
+  if ((m0 = p.match(/^\/api\/me\/loans\/(L-\d+)\/cancel$/))) { const l = loans.find(x => x.id === m0[1]); l.state = 'CANCELLED'; return json(200, loanView(l)); }
+  if (p === '/api/me/holds') { const h = { id: 'H-' + (++seq), bookId: body.bookId, memberId: 'M-1', joinedOn: today, status: 'WAITING', readyOn: null }; waitlist.push(h); return json(201, holdView(h)); }
+  if ((m0 = p.match(/^\/api\/me\/holds\/(H-\d+)$/))) { const h = waitlist.find(x => x.id === m0[1]); h.status = 'CANCELLED'; return json(200, holdView(h)); }
   if (p === '/api/holds' && method === 'GET') { const b = new URLSearchParams(q).get('bookId'); return json(200, openHolds(b).map(holdView)); }
   if (p === '/api/holds' && method === 'POST') {
     if (!holds(body.bookId)) return json(409, { error: 'The book is on the shelf' });
@@ -477,6 +491,31 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('password confirm must match', !$('#modal').hidden && $('#modal-error').textContent.includes('different'));
   setField('confirm', 'brand-new-pass'); submitModal(); await tick(); await tick();
   check('password changed', $('#modal').hidden && passwordChanges === 1 && lastToast().includes('Password changed'));
+  // member portal
+  click($('#logout')); await tick();
+  loans.push({ id: 'L-950', bookId: 'B-1', memberId: 'M-1', state: 'BORROWED', dueDate: '2026-09-15', fine: '0.00', renewals: 0 });
+  $('#login-user').value = 'aigerim'; $('#login-pass').value = 'reading-rocks';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick(); await tick();
+  check('member sees the portal, not the desk', !$('#portal').hidden && $('.app').hidden && $('#portal-hello').textContent.includes('M-1'));
+  check('portal kpis', $$('#portal-kpis .kpi').length === 4 && $('#portal-kpis').textContent.includes('Books with me'));
+  check('portal shows own loan', $('#portal-loans').textContent.includes('Design Patterns') && !!$('#portal [data-my-renew="L-950"]'));
+  click($('#portal [data-my-renew="L-950"]')); await tick(); await tick(); await tick();
+  check('member renews', lastToast().includes('Renewed, now due 2026-09-29'));
+  check('book on loan offers waitlist or shows with you', $('#portal-books').textContent.includes('With you'));
+  $('#portal-search').value = 'sapiens'; $('#portal-search').dispatchEvent(new w.Event('input'));
+  check('portal search', $$('#portal-books li').length === 1 && !!$('#portal [data-my-reserve="B-2"]'));
+  click($('#portal [data-my-reserve="B-2"]')); await tick(); await tick(); await tick();
+  check('member reserves', lastToast().includes('reserved for you') && !!$('#portal [data-my-cancel]'));
+  click($('#portal [data-my-cancel]')); await tick(); await tick(); await tick();
+  check('member cancels reservation', lastToast().includes('Reservation cancelled'));
+  check('no librarian calls from the portal', !calls.slice(-12).some(c => / \/api\/(books|stats|members)/.test(c)));
+  $('#portal-search').value = ''; $('#portal-search').dispatchEvent(new w.Event('input'));
+  loans.splice(loans.findIndex(l => l.id === 'L-950'), 1);
+  click($('#portal-logout')); await tick();
+  check('member signs out', !$('#login-screen').hidden);
+  $('#login-user').value = 'librarian'; $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  check('librarian back at the desk', $('#portal').hidden && !$('.app').hidden);
   check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
 
   // API reference page

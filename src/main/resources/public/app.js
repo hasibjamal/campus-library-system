@@ -254,6 +254,7 @@ $('#global-search').addEventListener('input', (e) => {
 
 // ------------------------------------------------------------------ data
 async function refresh() {
+  if (state.role === 'MEMBER') return loadPortal();
   const health = await api('GET', '/api/health');
   state.today = health.today;
   if (!state.roomDate) state.roomDate = health.today;
@@ -999,7 +1000,7 @@ $('#login-form').addEventListener('submit', async (e) => {
     const r = await api('POST', '/api/auth/login', { username, password });
     $('#login-pass').value = '';
     $('#login-ok').hidden = true;
-    showUser(r.username);
+    enterAs(r);
     await refresh();
   } catch (ex) {
     showLogin(ex.message);
@@ -1033,7 +1034,8 @@ $('#signup-form').addEventListener('submit', async (e) => {
     err.textContent = ex.message; err.hidden = false;
   }
 });
-$('#change-password').addEventListener('click', () => openModal({
+$('#change-password').addEventListener('click', () => openChangePassword());
+const openChangePassword = () => openModal({
   title: 'Change password', submit: 'Change password',
   fields: [
     { name: 'oldPassword', label: 'Current password', type: 'password', required: true },
@@ -1045,7 +1047,90 @@ $('#change-password').addEventListener('click', () => openModal({
     await api('POST', '/api/auth/password', { oldPassword: d.oldPassword, newPassword: d.newPassword });
     return 'Password changed';
   },
-}));
+});
+$('#portal-password').addEventListener('click', () => openChangePassword());
+$('#portal-logout').addEventListener('click', () => $('#logout').click());
+
+// ------------------------------------------------------------------ member portal
+state.role = 'LIBRARIAN';
+/** Librarians get the full desk; member accounts get their own page instead. */
+function enterAs(who) {
+  state.role = who.role || 'LIBRARIAN';
+  showUser(who.username);
+  $('.app').hidden = state.role === 'MEMBER';
+  $('#portal').hidden = state.role !== 'MEMBER';
+}
+const LOAN_LABEL = { RESERVED: 'Ready to collect at the desk', BORROWED: 'Borrowed', OVERDUE: 'Overdue', RETURNED: 'Returned', CANCELLED: 'Cancelled' };
+async function loadPortal() {
+  const [me, books] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/me/books')]);
+  state.portal = { me, books };
+  const m = me.member;
+  const open = me.loans.filter(l => ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
+  const past = me.loans.filter(l => !open.includes(l));
+  const waiting = me.holds.filter(h => ['WAITING', 'READY'].includes(h.status));
+  $('#portal-hello').textContent = `Hello, ${m.name} · ${m.id}`;
+  $('#portal-today').textContent = 'Today ' + me.today;
+  $('#portal-kpis').innerHTML = [
+    ['swap', 'tone-primary', open.filter(l => l.state !== 'RESERVED').length, 'Books with me'],
+    ['calendar', 'tone-info', open.filter(l => l.state === 'RESERVED').length, 'Reserved for me'],
+    ['users', 'tone-ok', waiting.length, 'Waitlists I am on'],
+    ['coin', Number(m.fineBalance) > 0 ? 'tone-bad' : 'tone-ok', m.fineBalance, 'Fines to pay at the desk'],
+  ].map(([ic, tone, value, label]) => `<div class="kpi static"><div class="kpi-icon ${tone}">${icon(ic)}</div>
+    <div><div class="kpi-value">${esc(value)}</div><div class="kpi-label">${esc(label)}</div></div></div>`).join('');
+  $('#portal-loans').innerHTML = open.length ? `<ul class="portal-list">${open.map(l => `
+    <li class="${l.state === 'OVERDUE' || l.daysLate > 0 ? 'row-late' : ''}">
+      <div class="grow"><b>${esc(l.bookTitle)}</b>
+        <div class="sub">${esc(LOAN_LABEL[l.state])}${l.dueDate ? ' · due ' + esc(l.dueDate) : ''}${l.daysLate > 0 ? ` · <span class="badge bad">${l.daysLate} d late</span>` : ''}</div></div>
+      ${l.state === 'BORROWED' ? `<button class="btn small" data-my-renew="${esc(l.id)}">${icon('refresh')}Renew</button>` : ''}
+      ${l.state === 'RESERVED' ? `<button class="btn small danger" data-my-cancel="${esc(l.id)}">Cancel</button>` : ''}
+    </li>`).join('')}</ul>` : emptyState('book', 'You have no books right now.');
+  $('#portal-history').innerHTML = past.length ? `<ul class="portal-list">${past.map(l => `
+    <li><div class="grow">${esc(l.bookTitle)}<div class="sub">${esc(LOAN_LABEL[l.state])}${l.returnedOn ? ' ' + esc(l.returnedOn) : ''}${Number(l.fine) > 0 ? ' · fine ' + esc(l.fine) : ''}</div></div></li>`).join('')}</ul>`
+    : '<p class="muted">No past loans yet.</p>';
+  $('#portal-holds').innerHTML = waiting.length ? waiting.map(h => `
+    <li><div class="grow"><b>${esc(h.bookTitle)}</b><div class="sub">${h.status === 'READY' ? 'Ready for you, collect it at the desk' : `Number ${h.position} in the queue`}</div></div>
+      <span class="badge ${h.status === 'READY' ? 'ok' : 'info'}">${h.status === 'READY' ? 'Ready' : 'Waiting'}</span>
+      <button class="btn small icon danger" title="Leave the waitlist" data-my-leave="${esc(h.id)}">${icon('x')}</button></li>`).join('')
+    : `<li>${emptyState('users', 'You are not waiting for any book.')}</li>`;
+  renderPortalBooks();
+}
+function renderPortalBooks() {
+  const { me, books } = state.portal;
+  const q = $('#portal-search').value.trim().toLowerCase();
+  const mineOpen = new Set(me.loans.filter(l => ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state)).map(l => l.bookId));
+  const queued = new Set(me.holds.filter(h => ['WAITING', 'READY'].includes(h.status)).map(h => h.bookId));
+  const list = books.filter(b => !q || (b.title + ' ' + b.author).toLowerCase().includes(q)).slice(0, 30);
+  $('#portal-books').innerHTML = list.length ? list.map(b => {
+    let action;
+    if (mineOpen.has(b.id)) action = '<span class="badge primary">With you</span>';
+    else if (queued.has(b.id)) action = '<span class="badge info">On your waitlist</span>';
+    else if (b.available) action = `<button class="btn small primary" data-my-reserve="${esc(b.id)}">Reserve</button>`;
+    else action = `<button class="btn small" data-my-queue="${esc(b.id)}">Join waitlist${b.waitlist ? ` (${b.waitlist})` : ''}</button>`;
+    return `<li><div class="avatar" style="background:${gradient(b.title)}">${esc(initials(b.title))}</div>
+      <div class="grow"><b>${esc(b.title)}</b><div class="sub">${esc(b.author)} · ${b.year} · ${b.available ? 'on the shelf' : 'on loan'}</div></div>${action}</li>`;
+  }).join('') : `<li>${emptyState('book', 'No book matches.')}</li>`;
+}
+$('#portal-search').addEventListener('input', () => { if (state.portal) renderPortalBooks(); });
+$('#portal').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const actions = {
+    myRenew: async (id) => `Renewed, now due ${(await api('POST', `/api/me/loans/${id}/renew`)).dueDate}`,
+    myCancel: async (id) => { await api('POST', `/api/me/loans/${id}/cancel`); return 'Reservation cancelled'; },
+    myLeave: async (id) => { await api('DELETE', '/api/me/holds/' + id); return 'You left the waitlist'; },
+    myReserve: async (id) => `${(await api('POST', '/api/me/reservations', { bookId: id })).bookTitle} is reserved for you. Collect it at the desk.`,
+    myQueue: async (id) => { const h = await api('POST', '/api/me/holds', { bookId: id }); return `You are number ${h.position} on the waitlist`; },
+  };
+  const key = Object.keys(actions).find(k => b.dataset[k]);
+  if (!key) return;
+  try {
+    toast(await actions[key](b.dataset[key]));
+    await loadPortal();
+  } catch (ex) {
+    toast(ex.message, true);
+  }
+});
+
 $('#logout').addEventListener('click', async () => {
   try { await api('POST', '/api/auth/logout'); } catch (e) { /* already signed out */ }
   showLogin();
@@ -1053,7 +1138,7 @@ $('#logout').addEventListener('click', async () => {
 async function start() {
   try {
     const me = await api('GET', '/api/auth/me');
-    showUser(me.loginRequired ? me.username : '');
+    enterAs(me.loginRequired ? me : { username: '', role: 'LIBRARIAN' });
   } catch (e) {
     return;   // the login screen is showing
   }
