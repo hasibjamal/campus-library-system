@@ -399,6 +399,26 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#undo')); await tick(); await tick();
   check('pager gone with few members', $('#member-pager').innerHTML === '');
 
+  // loans table: sort and pages
+  for (let i = 0; i < 11; i++) loans.push({ id: 'L-6' + String(i).padStart(2, '0'), bookId: i % 2 ? 'B-1' : 'B-2', memberId: 'M-1', state: 'RETURNED',
+    dueDate: '2026-08-' + String(10 + i), fine: (i % 3).toFixed(2), renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
+  check('loans paged at 10', $$('#loan-rows tr').length === 10 && !!$('#loan-pager [data-page="2"]'));
+  click($('#loan-head [data-sort="due"]'));
+  const dues = () => $$('#loan-rows tr').map(r => (r.textContent.match(/2026-\d\d-\d\d/) || ['9999'])[0]);
+  check('loans sorted by due date', dues()[0] === '2026-08-10' && dues().every((v, i, a) => !i || a[i - 1] <= v));
+  click($('#loan-head [data-sort="due"]'));
+  check('loans sorted by due date, latest first', dues().every((v, i, a) => !i || a[i - 1] >= v) && $('#loan-head th:nth-child(4)').getAttribute('aria-sort') === 'descending');
+  click($('#loan-pager [data-page="2"]'));
+  check('second page of loans', $$('#loan-rows tr').length === loans.length - 10);
+  $('#loan-search').value = 'L-605'; $('#loan-search').dispatchEvent(new w.Event('input'));
+  check('search goes back to page 1', $$('#loan-rows tr').length === 1 && $('#loan-pager').innerHTML === '');
+  $('#loan-search').value = ''; $('#loan-search').dispatchEvent(new w.Event('input'));
+  click($('#loan-head [data-sort="due"]'));
+  for (let i = loans.length - 1; i >= 0; i--) if (loans[i].id.startsWith('L-6')) loans.splice(i, 1);
+  click($('#undo')); await tick(); await tick();
+
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
   click($('#logout')); await tick();

@@ -173,10 +173,17 @@
         </div>
         <div class="card flush">
           <table class="table">
-            <thead><tr><th>Book</th><th>Member</th><th>State</th><th>Due</th><th>Fine</th><th class="right">Actions</th></tr></thead>
+            <thead id="loan-head"><tr>
+              <th><button class="th-sort" data-sort="book">Book</button></th>
+              <th><button class="th-sort" data-sort="member">Member</button></th>
+              <th><button class="th-sort" data-sort="state">State</button></th>
+              <th><button class="th-sort" data-sort="due">Due</button></th>
+              <th><button class="th-sort" data-sort="fine">Fine</button></th>
+              <th class="right">Actions</th></tr></thead>
             <tbody id="loan-rows"></tbody>
           </table>
         </div>
+        <nav class="pager" id="loan-pager" aria-label="Loan pages"></nav>
       </section>
 
       <!-- ROOMS -->

@@ -709,7 +709,12 @@ function renderLoans() {
   const q = $('#loan-search').value.trim().toLowerCase();
   const list = state.loans.filter(l => (!state.loanState || l.state === state.loanState) &&
     (!q || [l.bookTitle, l.bookId, l.memberName, l.memberId, l.id].join(' ').toLowerCase().includes(q)));
-  $('#loan-rows').innerHTML = list.length ? list.map(l => {
+  const sorted = sortRows(list, 'loans', {
+    book: l => (l.bookTitle || '').toLowerCase(), member: l => (l.memberName || '').toLowerCase(), state: l => l.state,
+    due: l => l.dueDate || '9999-12-31', fine: l => Number(l.fine) });   // loans without a due date go last
+  markSorted('#loan-head', 'loans');
+  const rows = pageRows(sorted, 'loans', '#loan-pager');
+  $('#loan-rows').innerHTML = rows.length ? rows.map(l => {
     const buttons = [];
     if (l.state === 'RESERVED') buttons.push(['pickup', 'Pick up', ''], ['cancel', 'Cancel', 'danger']);
     if (l.state === 'BORROWED') buttons.push(['renew', 'Renew', ''], ['return', 'Return', 'primary']);
@@ -729,11 +734,13 @@ function renderLoans() {
     </tr>`;
   }).join('') : `<tr><td colspan="6">${emptyState('swap', 'No loans here.')}</td></tr>`;
 }
-$('#loan-search').addEventListener('input', renderLoans);
+$('#loan-search').addEventListener('input', () => { state.tables.loans.page = 1; renderLoans(); });
+wireTable('loans', '#loan-head', '#loan-pager', renderLoans);
 $('#loan-state').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   state.loanState = b.dataset.filter;
+  state.tables.loans.page = 1;
   renderLoans();
   savePrefs();
 });
