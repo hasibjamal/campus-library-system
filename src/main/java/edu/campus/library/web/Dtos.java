@@ -23,6 +23,14 @@ public final class Dtos {
     public record HoldInput(String memberId, String bookId) {
     }
 
+    public record NoticeView(long number, String date, String channel, String memberId, String memberName,
+                             String subject, String body) {
+        static NoticeView of(edu.campus.library.service.notice.Notice n) {
+            return new NoticeView(n.number(), n.date().toString(), n.channel(), n.memberId(), n.memberName(),
+                    n.subject(), n.body());
+        }
+    }
+
     public record HoldView(String id, String bookId, String bookTitle, String memberId, String memberName,
                            String joinedOn, String status, String readyOn, int position) {
     }

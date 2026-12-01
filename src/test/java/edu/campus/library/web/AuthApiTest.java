@@ -161,6 +161,7 @@ class AuthApiTest {
         HttpResponse<String> me = call("GET", "/api/me", null, member, null);
         assertEquals(200, me.statusCode(), me.body());
         assertTrue(me.body().contains("\"name\":\"Aigerim Sadykova\"") && me.body().contains("\"bookId\":\"B-1\""));
+        assertTrue(me.body().contains("\"notices\":[]"));
         assertTrue(!me.body().contains("\"bookId\":\"B-2\""), "another member's loan is not shown");
         HttpResponse<String> books = call("GET", "/api/me/books?available=false", null, member, null);
         assertTrue(books.body().contains("\"id\":\"B-2\""), "members can browse the catalogue");

@@ -19,6 +19,7 @@ import edu.campus.library.web.Dtos.BookView;
 import edu.campus.library.web.Dtos.ErrorView;
 import edu.campus.library.web.Dtos.HoldInput;
 import edu.campus.library.web.Dtos.HoldView;
+import edu.campus.library.web.Dtos.NoticeView;
 import edu.campus.library.web.Dtos.LoanInput;
 import edu.campus.library.web.Dtos.LoginInput;
 import edu.campus.library.web.Dtos.LoanView;
@@ -167,7 +168,7 @@ public class ApiServer {
             out.put("loans", library.loans().stream().filter(l -> l.memberId().equals(memberId))
                     .sorted(Comparator.comparing(Loan::createdOn).reversed()).map(this::loanView).toList());
             out.put("holds", library.waitlistOf(memberId).stream().map(this::holdView).toList());
-            out.put("notices", library.noticesFor(memberId));
+            out.put("notices", library.noticesFor(memberId).stream().map(NoticeView::of).toList());
             out.put("today", library.today().toString());
             ctx.json(out);
         });
@@ -331,6 +332,7 @@ public class ApiServer {
             String channel = ctx.queryParam("channel");
             ctx.json((memberId == null ? library.notices() : library.noticesFor(memberId)).stream()
                     .filter(n -> channel == null || n.channel().equalsIgnoreCase(channel))
+                    .map(NoticeView::of)
                     .toList());
         });
 
