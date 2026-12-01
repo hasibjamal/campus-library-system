@@ -95,7 +95,16 @@ public class ApiServer {
         get("/api/catalogue/authors", ctx -> ctx.json(library.authorIndex()));
 
         // members (CRUD)
-        get("/api/members", ctx -> ctx.json(library.members().stream().map(this::memberView).toList()));
+        get("/api/members", ctx -> {
+            String q = ctx.queryParam("q");
+            String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+            String type = ctx.queryParam("type");
+            ctx.json(library.members().stream()
+                    .filter(m -> needle.isEmpty() || (m.name() + " " + m.email() + " " + m.id()).toLowerCase(Locale.ROOT).contains(needle))
+                    .filter(m -> type == null || m.type().name().equalsIgnoreCase(type))
+                    .map(this::memberView)
+                    .toList());
+        });
         get("/api/members/{id}", ctx -> ctx.json(memberView(library.member(ctx.pathParam("id")))));
         get("/api/members/{id}/loans", ctx -> {
             String id = library.member(ctx.pathParam("id")).id();

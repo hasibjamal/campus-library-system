@@ -236,4 +236,12 @@ class ApiServerTest {
         assertTrue(history.has("\"bookId\":\"B-1\"") && history.has("\"bookId\":\"B-4\"") && !history.has("B-5"));
         assertEquals(404, get("/api/members/M-404/loans").status());
     }
+
+    @Test
+    void membersCanBeSearchedAndFilteredByType() throws Exception {
+        assertTrue(get("/api/members?q=aigerim").has("Aigerim") && !get("/api/members?q=aigerim").has("Petrova"));
+        Res staff = get("/api/members?type=staff");
+        assertTrue(staff.has("Petrova") && !staff.has("Aigerim"));
+        assertEquals("[]", get("/api/members?q=nobody").body());
+    }
 }
