@@ -60,7 +60,8 @@ function handle(method, path, body) {
   let m;
   if ((m = p.match(/^\/api\/books\/(B-\d+)$/))) {
     const b = books.find(x => x.id === m[1]);
-    if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year }); return json(200, bookView(b)); }
+    if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year });
+      if (body.description !== undefined) b.description = body.description; if (body.coverUrl !== undefined) b.coverUrl = body.coverUrl; return json(200, bookView(b)); }
     if (method === 'DELETE') { if (holds(b.id)) return json(409, { error: 'Book is on loan' }); books.splice(books.indexOf(b), 1); return json(204); }
   }
   if (p === '/api/books/import') return json(200, { imported: 1, errors: ['line 3: expected 4 fields but found 1'] });
@@ -365,6 +366,18 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('left waitlist', lastToast().includes('left the waitlist') && $$('#modal-body .waitlist li').length === 0);
   $('#modal-form [data-close].btn').click();
   loans.pop(); click($('#undo')); await tick(); await tick();
+
+  // description and cover
+  click($('#nav [data-view="books"]'));
+  click($('#book-grid [data-edit-book="B-2"]'));
+  check('book form has description and cover', !!$('#modal-body [name="description"]') && $('#modal-body [name="coverUrl"]').type === 'url');
+  setField('description', 'A short history of our species.'); setField('coverUrl', 'https://example.org/sapiens.jpg');
+  submitModal(); await tick(); await tick();
+  check('description sent and shown', $('#book-grid').textContent.includes('A short history of our species.'));
+  check('cover image used', $('#book-grid .cover.has-image img.cover-img') && $('#book-grid .cover-img').getAttribute('src') === 'https://example.org/sapiens.jpg');
+  click($('#book-grid [data-book-details="B-2"]'));
+  check('book details dialog', !$('#modal').hidden && $('#modal-title').textContent === 'Sapiens' && $('#modal-body .details-desc').textContent.includes('short history'));
+  $('#modal-form [data-close].btn').click();
 
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);

@@ -383,13 +383,15 @@ function renderBooks() {
     : '';
   $('#book-grid').innerHTML = page.length ? page.map(b => `
     <article class="book">
-      <div class="cover" style="background:${gradient(b.title)}">
+      <div class="cover ${b.coverUrl ? 'has-image' : ''}" style="background:${gradient(b.title)}">
+        ${b.coverUrl ? `<img class="cover-img" src="${esc(b.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
         <div class="cover-initials">${esc(initials(b.title))}</div>
         <div class="cover-section">${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</div>
       </div>
       <div class="book-body">
-        <div class="book-title">${esc(b.title)}</div>
+        <button type="button" class="book-title link" data-book-details="${esc(b.id)}">${esc(b.title)}</button>
+        ${b.description ? `<p class="book-desc">${esc(b.description)}</p>` : ''}
         <div class="book-meta">${esc(b.author)} · ${b.year} · <span class="muted">${esc(b.id)}</span></div>
         <div class="book-foot">
           ${b.available ? `<button class="btn small primary" data-borrow="${esc(b.id)}">${icon('swap')}Lend</button>` : `<button class="btn small" data-waitlist="${esc(b.id)}">${icon('users')}Waitlist${b.waitlist ? ` <span class="count">${b.waitlist}</span>` : ''}</button>`}
@@ -430,6 +432,7 @@ $('#book-grid').addEventListener('click', (e) => {
   if (!t) return;
   if (t.dataset.borrow) openNewLoan(null, t.dataset.borrow);
   if (t.dataset.waitlist) openWaitlist(t.dataset.waitlist);
+  if (t.dataset.bookDetails) openBookDetails(t.dataset.bookDetails);
   if (t.dataset.editBook) openBookForm(state.books.find(b => b.id === t.dataset.editBook));
   if (t.dataset.deleteBook) {
     const b = state.books.find(x => x.id === t.dataset.deleteBook);
@@ -437,6 +440,29 @@ $('#book-grid').addEventListener('click', (e) => {
       async () => { await api('DELETE', '/api/books/' + b.id); return 'Deleted ' + b.title; });
   }
 });
+function openBookDetails(bookId) {
+  const b = state.books.find(x => x.id === bookId);
+  if (!b) return;
+  openModal({
+    title: b.title,
+    html: `<div class="details">
+      <div class="details-cover" style="background:${gradient(b.title)}">${b.coverUrl
+        ? `<img src="${esc(b.coverUrl)}" alt="Cover of ${esc(b.title)}" referrerpolicy="no-referrer">`
+        : `<span>${esc(initials(b.title))}</span>`}</div>
+      <div>
+        <dl>
+          <dt>Author</dt><dd>${esc(b.author)}</dd>
+          <dt>Year</dt><dd>${b.year}</dd>
+          <dt>Section</dt><dd>${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</dd>
+          <dt>Status</dt><dd><span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>${b.waitlist ? ` · ${b.waitlist} waiting` : ''}</dd>
+          <dt>Id</dt><dd class="muted">${esc(b.id)}</dd>
+        </dl>
+        <p class="details-desc">${b.description ? esc(b.description) : '<span class="muted">No description yet.</span>'}</p>
+      </div>
+    </div>`,
+  });
+}
+
 // ------------------------------------------------------------------ waitlist
 const HOLD_LABEL = { WAITING: ['info', 'Waiting'], READY: ['ok', 'Ready to collect'] };
 async function openWaitlist(bookId) {
@@ -489,9 +515,14 @@ function openBookForm(book) {
       { row: [
         { name: 'author', label: 'Author', value: book ? book.author : '', required: true },
         { name: 'year', label: 'Year', type: 'number', min: 1450, max: 2100, value: book ? book.year : '', required: true }] },
+      { name: 'description', label: 'Description', type: 'textarea', rows: 3, value: book ? book.description || '' : '',
+        placeholder: 'A sentence or two about the book (optional)' },
+      { name: 'coverUrl', label: 'Cover picture address', type: 'url', value: book ? book.coverUrl || '' : '',
+        placeholder: 'https://…', hint: 'Optional. Without one, a coloured cover is drawn from the title.' },
     ],
     onSubmit: async (d) => {
-      const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year) };
+      const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year),
+        description: d.description, coverUrl: d.coverUrl };
       const saved = book ? await api('PUT', '/api/books/' + book.id, body) : await api('POST', '/api/books', body);
       return (book ? 'Updated ' : 'Added ') + saved.title;
     },
