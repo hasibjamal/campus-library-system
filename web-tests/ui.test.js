@@ -323,6 +323,12 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   const opener = $('#open-add-member'); opener.focus(); click(opener);
   w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
   check('focus returns to opener', w.document.activeElement === opener);
+  // overdue rows highlighted
+  loans.push({ id: 'L-777', bookId: 'B-1', memberId: 'M-1', state: 'OVERDUE', dueDate: '2026-08-20', fine: '0.00', renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
+  check('overdue row tinted', $$('#loan-rows tr.row-late').length >= 1);
+  loans.pop(); click($('#undo')); await tick(); await tick();
 
   check('no script errors ' + JSON.stringify(errors), errors.length === 0);
   console.log(results.join('\n'));
