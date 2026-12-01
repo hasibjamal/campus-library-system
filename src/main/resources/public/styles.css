@@ -408,3 +408,12 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .ranking { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ranking li { display: flex; align-items: center; gap: 12px; }
 .ranking .sub { font-size: 12px; color: var(--muted); }
+
+/* sign-up */
+.login-switch { margin: 0 !important; text-align: center; color: var(--muted); font-size: 13px; }
+.link-btn { all: unset; color: var(--primary); font-weight: 600; cursor: pointer; }
+.link-btn:hover, .link-btn:focus-visible { text-decoration: underline; }
+.form-ok { background: var(--ok-soft); color: var(--ok); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.login-card { grid-template-columns: minmax(0, 1fr); }
+.login-card .field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.login-card .field input { width: 100%; min-width: 0; }

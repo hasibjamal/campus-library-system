@@ -26,7 +26,7 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
-let signedIn = true;
+let signedIn = true, passwordChanges = 0;
 const reportCalls = [];
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
@@ -34,6 +34,12 @@ function handle(method, path, body) {
   const json = (status, data) => ({ status, data });
   if (p === '/api/auth/me') return signedIn ? json(200, { username: 'librarian', loginRequired: true }) : json(401, { error: 'Please sign in' });
   if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
+  if (p === '/api/auth/signup') {
+    const m = members.find(x => x.id === body.memberId && x.email === body.email);
+    if (!m) return json(400, { error: 'Member id and e-mail do not match our records' });
+    return json(201, { username: body.username, role: 'MEMBER', memberId: m.id });
+  }
+  if (p === '/api/auth/password') { if (body.oldPassword !== 'library123') return json(400, { error: 'The current password is wrong' }); passwordChanges++; return json(200, { changed: true, token: 't' }); }
   if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
   if (!signedIn) return json(401, { error: 'Please sign in' });
   if (p === '/api/holds' && method === 'GET') { const b = new URLSearchParams(q).get('bookId'); return json(200, openHolds(b).map(holdView)); }
@@ -450,6 +456,27 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('wrong password message', !$('#login-error').hidden && $('#login-error').textContent.includes('Wrong'));
   $('#login-pass').value = 'library123';
   $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  // sign-up and password change
+  click($('#logout')); await tick();
+  click($('#show-signup'));
+  check('sign-up form shown', !$('#signup-form').hidden && $('#login-form').hidden);
+  $('#signup-member').value = 'M-1'; $('#signup-user').value = 'aigerim'; $('#signup-email').value = 'wrong@x.edu'; $('#signup-pass').value = 'short';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up checks password length', $('#signup-error').textContent.includes('8 characters'));
+  $('#signup-pass').value = 'reading-rocks';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up shows server error', $('#signup-error').textContent.includes('do not match'));
+  $('#signup-email').value = 'a@campus.edu';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up done, back to sign-in', !$('#login-form').hidden && $('#login-user').value === 'aigerim' && !$('#login-ok').hidden);
+  $('#login-user').value = 'librarian'; $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  click($('#change-password'));
+  setField('oldPassword', 'library123'); setField('newPassword', 'brand-new-pass'); setField('confirm', 'different-pass');
+  submitModal(); await tick();
+  check('password confirm must match', !$('#modal').hidden && $('#modal-error').textContent.includes('different'));
+  setField('confirm', 'brand-new-pass'); submitModal(); await tick(); await tick();
+  check('password changed', $('#modal').hidden && passwordChanges === 1 && lastToast().includes('Password changed'));
   check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
 
   // API reference page

@@ -978,6 +978,8 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------ login
 function showLogin(message) {
   $('#login-screen').hidden = false;
+  $('#login-form').hidden = false;
+  $('#signup-form').hidden = true;
   $('#user-box').hidden = true;
   $('#login-error').hidden = !message;
   $('#login-error').textContent = message || '';
@@ -996,12 +998,54 @@ $('#login-form').addEventListener('submit', async (e) => {
   try {
     const r = await api('POST', '/api/auth/login', { username, password });
     $('#login-pass').value = '';
+    $('#login-ok').hidden = true;
     showUser(r.username);
     await refresh();
   } catch (ex) {
     showLogin(ex.message);
   }
 });
+function showSignup(show) {
+  $('#signup-form').hidden = !show;
+  $('#login-form').hidden = show;
+  $('#signup-error').hidden = true;
+  setTimeout(() => (show ? $('#signup-member') : $('#login-pass')).focus(), 0);
+}
+$('#show-signup').addEventListener('click', () => showSignup(true));
+$('#show-login').addEventListener('click', () => showSignup(false));
+$('#signup-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { memberId: $('#signup-member').value.trim(), username: $('#signup-user').value.trim(),
+    email: $('#signup-email').value.trim(), password: $('#signup-pass').value };
+  const err = $('#signup-error');
+  if (!body.memberId || !body.username || !body.email || !body.password) {
+    err.textContent = 'Please fill in every field.'; err.hidden = false; return;
+  }
+  if (body.password.length < 8) { err.textContent = 'The password needs at least 8 characters.'; err.hidden = false; return; }
+  try {
+    const a = await api('POST', '/api/auth/signup', body);
+    $('#signup-pass').value = '';
+    showSignup(false);
+    $('#login-user').value = a.username;
+    $('#login-ok').textContent = 'Account created. Sign in with your new password.';
+    $('#login-ok').hidden = false;
+  } catch (ex) {
+    err.textContent = ex.message; err.hidden = false;
+  }
+});
+$('#change-password').addEventListener('click', () => openModal({
+  title: 'Change password', submit: 'Change password',
+  fields: [
+    { name: 'oldPassword', label: 'Current password', type: 'password', required: true },
+    { name: 'newPassword', label: 'New password', type: 'password', required: true, hint: 'At least 8 characters. You stay signed in here; other devices are signed out.' },
+    { name: 'confirm', label: 'Repeat the new password', type: 'password', required: true },
+  ],
+  onSubmit: async (d) => {
+    if (d.newPassword !== d.confirm) throw new Error('The two new passwords are different.');
+    await api('POST', '/api/auth/password', { oldPassword: d.oldPassword, newPassword: d.newPassword });
+    return 'Password changed';
+  },
+}));
 $('#logout').addEventListener('click', async () => {
   try { await api('POST', '/api/auth/logout'); } catch (e) { /* already signed out */ }
   showLogin();

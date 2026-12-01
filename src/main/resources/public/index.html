@@ -19,11 +19,27 @@
       <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
     </div>
     <h1>Campus Library</h1>
-    <p class="muted">Sign in to the librarian desk</p>
+    <p class="muted">Sign in to the library</p>
     <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username" value="librarian" required></div>
     <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password" required></div>
     <div class="form-error" id="login-error" hidden></div>
+    <div class="form-ok" id="login-ok" hidden></div>
     <button class="btn primary wide" type="submit">Sign in</button>
+    <p class="login-switch">Library member? <button type="button" class="link-btn" id="show-signup">Create your account</button></p>
+  </form>
+  <form class="login-card" id="signup-form" novalidate hidden>
+    <h1>Create a member account</h1>
+    <p class="muted">Use the member ID and e-mail the library has for you.</p>
+    <div class="field-row">
+      <div class="field"><label for="signup-member">Member ID</label><input id="signup-member" name="memberId" placeholder="M-1" required></div>
+      <div class="field"><label for="signup-user">Username</label><input id="signup-user" name="username" autocomplete="username" required></div>
+    </div>
+    <div class="field"><label for="signup-email">E-mail</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
+    <div class="field"><label for="signup-pass">Password</label><input id="signup-pass" name="password" type="password" autocomplete="new-password" minlength="8" required>
+      <span class="hint">At least 8 characters.</span></div>
+    <div class="form-error" id="signup-error" hidden></div>
+    <button class="btn primary wide" type="submit">Create account</button>
+    <p class="login-switch">Already have an account? <button type="button" class="link-btn" id="show-login">Sign in</button></p>
   </form>
 </div>
 <div class="app">
@@ -51,6 +67,7 @@
       <div class="user" id="user-box" hidden>
         <div class="avatar small" id="user-avatar">L</div>
         <span id="user-name" class="grow"></span>
+        <button class="icon-btn dark" id="change-password" title="Change password"><span data-icon="lock"></span></button>
         <button class="icon-btn dark" id="logout" title="Sign out"><span data-icon="logout"></span></button>
       </div>
       <div class="store"><span class="dot"></span><span id="store">connecting…</span></div>
