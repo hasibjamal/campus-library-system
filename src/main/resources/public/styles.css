@@ -214,6 +214,15 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .author { font-size: 13px; }
 .author b { display: block; }
 
+/* ---------- member details ---------- */
+.person-btn { border: none; background: none; padding: 0; cursor: pointer; text-align: left; color: inherit; }
+.person-btn:hover b { color: var(--primary); text-decoration: underline; }
+.member-head { display: flex; align-items: center; gap: 14px; padding-bottom: 6px; }
+.member-head .badge { margin-left: auto; }
+.avatar.big { width: 52px; height: 52px; font-size: 18px; }
+.section-label { margin: 4px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.history { max-height: 320px; overflow: auto; }
+
 /* ---------- modal ---------- */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .5); display: grid; place-items: center; z-index: 50; padding: 20px; animation: fade .15s ease-out; }
 .modal { background: var(--surface); border-radius: 16px; width: min(520px, 100%); box-shadow: 0 24px 64px rgba(0,0,0,.25); border: 1px solid var(--border); max-height: 92vh; display: flex; flex-direction: column; }

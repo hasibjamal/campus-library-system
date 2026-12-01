@@ -81,14 +81,16 @@ const emptyState = (iconName, text) => `<div class="empty">${icon(iconName)}${es
 
 // ------------------------------------------------------------------ modal
 const modal = { onSubmit: null };
-function openModal({ title, fields = [], submit = 'Save', danger = false, text = '', onSubmit }) {
+function openModal({ title, fields = [], submit = 'Save', danger = false, text = '', html = '', onSubmit }) {
   $('#modal-title').textContent = title;
-  const body = (text ? `<p class="confirm-text">${esc(text)}</p>` : '') + fields.map(fieldHtml).join('');
+  const body = (text ? `<p class="confirm-text">${esc(text)}</p>` : '') + html + fields.map(fieldHtml).join('');
   $('#modal-body').innerHTML = body + '<div class="form-error" id="modal-error" hidden></div>';
   const btn = $('#modal-submit');
   btn.textContent = submit;
   btn.className = 'btn ' + (danger ? 'danger' : 'primary');
   modal.onSubmit = onSubmit;
+  btn.hidden = !onSubmit;
+  $('#modal-form [data-close].btn').textContent = onSubmit ? 'Cancel' : 'Close';
   $('#modal').hidden = false;
   const first = $('#modal-body input:not([type=hidden]):not([disabled]), #modal-body select, #modal-body textarea');
   if (first) first.focus();
@@ -414,8 +416,8 @@ function renderMembers() {
   $('#member-rows').innerHTML = list.length ? list.map(m => {
     const owes = Number(m.fineBalance) > 0;
     return `<tr>
-      <td><div class="person"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
-        <div><b>${esc(m.name)}</b><div class="sub">${esc(m.email)} · ${esc(m.id)}</div></div></div></td>
+      <td><button class="person person-btn" data-details="${esc(m.id)}" title="Show details and loan history"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
+        <div><b>${esc(m.name)}</b><div class="sub">${esc(m.email)} · ${esc(m.id)}</div></div></button></td>
       <td><span class="badge ${m.type === 'STAFF' ? 'primary' : 'info'}">${m.type === 'STAFF' ? 'Staff' : 'Student'}</span>${m.active ? '' : ' <span class="badge mute">Inactive</span>'}</td>
       <td>${m.activeLoans}</td>
       <td>${owes ? `<span class="badge bad">${esc(m.fineBalance)} owed</span>` : '<span class="badge ok">No fines</span>'}</td>
@@ -456,6 +458,7 @@ $('#member-rows').addEventListener('click', (e) => {
   const t = e.target.closest('button');
   if (!t) return;
   const find = (id) => state.members.find(m => m.id === id);
+  if (t.dataset.details) showMemberDetails(find(t.dataset.details));
   if (t.dataset.editMember) openMemberForm(find(t.dataset.editMember));
   if (t.dataset.deleteMember) {
     const m = find(t.dataset.deleteMember);
@@ -471,6 +474,28 @@ $('#member-rows').addEventListener('click', (e) => {
     });
   }
 });
+
+async function showMemberDetails(m) {
+  let history = [];
+  try { history = await api('GET', `/api/members/${m.id}/loans`); } catch (e) { toast(e.message, true); return; }
+  const rows = history.length ? history.map(l => `
+    <div class="row-item">
+      <div class="grow"><div class="row-title">${esc(l.bookTitle)}</div>
+        <div class="sub">${esc(l.createdOn)}${l.dueDate ? ' · due ' + esc(l.dueDate) : ''}${l.returnedOn ? ' · returned ' + esc(l.returnedOn) : ''}</div></div>
+      ${Number(l.fine) > 0 ? `<span class="badge warn">${esc(l.fine)}</span>` : ''}
+      <span class="badge ${STATE_BADGE[l.state]}">${l.state[0] + l.state.slice(1).toLowerCase()}</span>
+    </div>`).join('') : emptyState('swap', 'No loans yet.');
+  openModal({
+    title: m.name,
+    html: `<div class="member-head">
+        <div class="avatar big" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
+        <div><div>${esc(m.email)}</div><div class="sub">${esc(m.id)} · ${m.type === 'STAFF' ? 'Staff' : 'Student'} · ${m.active ? 'Active' : 'Inactive'}</div></div>
+        <span class="badge ${Number(m.fineBalance) > 0 ? 'bad' : 'ok'}">${Number(m.fineBalance) > 0 ? m.fineBalance + ' owed' : 'No fines'}</span>
+      </div>
+      <h4 class="section-label">Loan history (${history.length})</h4>
+      <div class="history">${rows}</div>`,
+  });
+}
 
 // ------------------------------------------------------------------ loans
 const STATE_BADGE = { RESERVED: 'info', BORROWED: 'primary', OVERDUE: 'bad', RETURNED: 'ok', CANCELLED: 'mute' };
