@@ -94,6 +94,17 @@ public class ApiServer {
         get("/api/catalogue/tree", ctx -> ctx.contentType("text/plain; charset=utf-8").result(library.catalogueTree()));
         get("/api/catalogue/authors", ctx -> ctx.json(library.authorIndex()));
 
+        // exports for spreadsheets
+        get("/api/export/books.csv", ctx -> csv(ctx, "books.csv",
+                List.of("id", "title", "author", "year", "section", "available"),
+                library.catalogueEntries().stream().map(e -> List.<Object>of(e.book().id(), e.book().title(),
+                        e.book().author(), e.book().year(), e.sectionPath(), library.isAvailable(e.book().id()))).toList()));
+        get("/api/export/loans.csv", ctx -> csv(ctx, "loans.csv",
+                List.of("id", "book", "member", "state", "created", "due", "returned", "fine"),
+                library.loans().stream().map(this::loanView).map(l -> List.<Object>of(l.id(), l.bookTitle(),
+                        l.memberName(), l.state(), l.createdOn(), orDefault(l.dueDate(), ""),
+                        orDefault(l.returnedOn(), ""), l.fine())).toList()));
+
         // members (CRUD)
         get("/api/members", ctx -> {
             String q = ctx.queryParam("q");
@@ -380,6 +391,21 @@ public class ApiServer {
             throw new IllegalArgumentException(field + " is required");
         }
         return value;
+    }
+
+    /** Writes rows as CSV (RFC 4180 quoting) and asks the browser to download it. */
+    private static void csv(Context ctx, String fileName, List<String> header, List<List<Object>> rows) {
+        StringBuilder sb = new StringBuilder(String.join(",", header)).append("\r\n");
+        for (List<Object> row : rows) {
+            sb.append(row.stream().map(v -> csvCell(String.valueOf(v))).collect(java.util.stream.Collectors.joining(",")))
+              .append("\r\n");
+        }
+        ctx.header("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+        ctx.contentType("text/csv; charset=utf-8").result(sb.toString());
+    }
+
+    private static String csvCell(String v) {
+        return v.contains(",") || v.contains("\"") || v.contains("\n") ? "\"" + v.replace("\"", "\"\"") + "\"" : v;
     }
 
     private static String orDefault(String value, String fallback) {

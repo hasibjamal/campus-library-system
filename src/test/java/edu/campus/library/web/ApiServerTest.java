@@ -244,4 +244,18 @@ class ApiServerTest {
         assertTrue(staff.has("Petrova") && !staff.has("Aigerim"));
         assertEquals("[]", get("/api/members?q=nobody").body());
     }
+
+    @Test
+    void booksAndLoansExportAsCsv() throws Exception {
+        post("/api/books", "{\"section\":\"Art\",\"title\":\"Patterns, \\\"2nd\\\" ed\",\"author\":\"X\",\"year\":2001}");
+        Res books = get("/api/export/books.csv");
+        assertEquals(200, books.status());
+        assertTrue(books.body().startsWith("id,title,author,year,section,available\r\n"));
+        assertTrue(books.has("B-1,Design Patterns,\"Gamma, Helm, Johnson, Vlissides\",1994,Science/Computing,true"));
+        assertTrue(books.has("\"Patterns, \"\"2nd\"\" ed\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}");
+        Res loans = get("/api/export/loans.csv");
+        assertTrue(loans.body().startsWith("id,book,member,state,created,due,returned,fine"));
+        assertTrue(loans.has("Clean Architecture,Aigerim Sadykova,BORROWED,2026-09-01,2026-09-15,,0.00"));
+    }
 }
