@@ -36,6 +36,9 @@ import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.HoldCheck;
 import edu.campus.library.service.HoldService;
 import edu.campus.library.service.SettingsService;
+import edu.campus.library.service.BackupService;
+import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
 import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
 import edu.campus.library.service.importing.CsvBookImporter;
@@ -107,13 +110,7 @@ public final class App {
     public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
                                      PrintStream out, String storeLabel, String librarianPassword) {
         LibraryFacade library = build(factory, startDate, out);
-        AccountService accounts = new AccountService(factory.accounts(), id -> {
-            try {
-                return java.util.Optional.of(library.member(id));
-            } catch (java.util.NoSuchElementException e) {
-                return java.util.Optional.empty();
-            }
-        }, library::today);
+        AccountService accounts = library.accounts();
         accounts.ensureLibrarian("librarian", librarianPassword);
         AuthService auth = new AuthService(accounts, java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
         return new ApiServer(library, storeLabel, auth, accounts).start(port);
@@ -133,7 +130,8 @@ public final class App {
         Repository<RoomReservation> reservations = factory.roomReservations();
         CatalogRepository catalog = factory.catalog();
         Repository<Hold> holds = factory.holds();
-        SettingsService settings = new SettingsService(factory.settings());   // lending rules librarians can change
+        Repository<LibrarySettings> settingsRepo = factory.settings();
+        SettingsService settings = new SettingsService(settingsRepo);   // lending rules librarians can change
         DemoData.seedIfEmpty(members, rooms, catalog);
 
         SimulatedDate date = new SimulatedDate(startDate);
@@ -175,11 +173,18 @@ public final class App {
         RoomBooking roomBooking = new AccessControlledRoomBooking(
                 new RoomBookingService(rooms, reservations), rooms, members);
 
+        // Logins, and full backups of every kind of data
+        Repository<Account> accountRepo = factory.accounts();
+        AccountService accountService = new AccountService(accountRepo, members::findById, date::today);
+        CommandHistory history = new CommandHistory();
+        BackupService backups = new BackupService(members, loans, rooms, reservations, catalog, holds,
+                accountRepo, settingsRepo, ids, history, date);
+
         // Facade for the UI
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
-                new CommandHistory(), activity, date, ids,
+                history, activity, date, ids,
                 List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
-                holdService, notices, settings);
+                holdService, notices, settings, accountService, backups);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */

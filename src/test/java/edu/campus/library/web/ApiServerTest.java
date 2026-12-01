@@ -485,4 +485,22 @@ class ApiServerTest {
         Res csv = get("/api/export/activity.csv?type=returned");
         assertTrue(csv.body().startsWith("date,type,details") && csv.has("2026-09-04,RETURNED,loan=" + loan), csv.body());
     }
+
+    @Test
+    void backupDownloadAndRestoreOverHttp() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        Res backup = get("/api/backup");
+        assertEquals(200, backup.status());
+        assertTrue(backup.has("\"app\":\"campus-library\"") && backup.has("\"format\":1") && backup.has("\"bookId\":\"B-1\""));
+
+        post("/api/books", "{\"section\":\"Art\",\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1972}");
+        Res restored = post("/api/restore", backup.body());
+        assertEquals(200, restored.status(), restored.body());
+        assertTrue(!get("/api/books").has("Ways of Seeing"), "back to the state of the backup");
+        assertTrue(get("/api/books/B-1").has("\"available\":false"));
+
+        assertEquals(400, post("/api/restore", "{\"app\":\"something-else\",\"format\":1}").status());
+        assertEquals(400, post("/api/restore", backup.body().replace("\"memberId\":\"M-1\"", "\"memberId\":\"M-999\"")).status());
+        assertEquals(400, post("/api/restore", "not json").status());
+    }
 }

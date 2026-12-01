@@ -10,6 +10,11 @@ public class IdGenerator {
         this.next = new AtomicLong(start);
     }
 
+    /** Makes sure the next id is at least {@code number}, e.g. after data was restored from a backup. */
+    public void atLeast(long number) {
+        next.accumulateAndGet(number, Math::max);
+    }
+
     public String next(String prefix) {
         return prefix + "-" + next.getAndIncrement();
     }

@@ -43,12 +43,15 @@ public class LibraryFacade {
     private final HoldService holds;
     private final edu.campus.library.service.notice.NoticeLog notices;
     private final SettingsService settings;
+    private final edu.campus.library.service.auth.AccountService accounts;
+    private final BackupService backups;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
                          SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
                          HoldService holds, edu.campus.library.service.notice.NoticeLog notices,
-                         SettingsService settings) {
+                         SettingsService settings, edu.campus.library.service.auth.AccountService accounts,
+                         BackupService backups) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -60,8 +63,25 @@ public class LibraryFacade {
         this.holds = holds;
         this.notices = notices;
         this.settings = settings;
+        this.accounts = accounts;
+        this.backups = backups;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- accounts and backups -----
+    public edu.campus.library.service.auth.AccountService accounts() {
+        return accounts;
+    }
+
+    public LibraryBackup backup() {
+        return backups.take();
+    }
+
+    /** Replaces all data with the backup; the undo history is cleared because it refers to the old data. */
+    public void restore(LibraryBackup backup) {
+        backups.restore(backup);
+        activity.record(date.today() + " RESTORED backup taken on " + backup.takenOn());
     }
 
     // ----- settings -----

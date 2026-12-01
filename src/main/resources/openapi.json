@@ -1455,6 +1455,81 @@
         ]
       }
     },
+    "/api/backup": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Download a full backup (JSON: members, loans, catalogue, rooms, bookings, waitlist, accounts with password hashes, settings)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/restore": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Replace all data with a backup file; checked first, a broken file changes nothing",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "restored": {
+                      "type": "boolean"
+                    },
+                    "books": {
+                      "type": "integer"
+                    },
+                    "members": {
+                      "type": "integer"
+                    },
+                    "loans": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "A file from GET /api/backup"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [

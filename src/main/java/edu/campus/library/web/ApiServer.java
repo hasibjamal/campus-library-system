@@ -332,6 +332,17 @@ public class ApiServer {
         post("/api/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(ctx.pathParam("id")))));
         post("/api/loans/overdue-scan", ctx -> ctx.json(library.scanOverdue().stream().map(this::loanView).toList()));
 
+        // full backup and restore (librarians only)
+        get("/api/backup", ctx -> {
+            ctx.header("Content-Disposition", "attachment; filename=\"campus-library-backup-" + library.today() + ".json\"");
+            ctx.json(BackupJson.of(library.backup()));
+        });
+        post("/api/restore", ctx -> {
+            library.restore(body(ctx, BackupJson.class).toBackup());
+            ctx.json(Map.of("restored", true, "books", library.catalogueEntries().size(),
+                    "members", library.members().size(), "loans", library.loans().size()));
+        });
+
         // lending rules (librarians only)
         get("/api/settings", ctx -> ctx.json(settingsView(library.settings())));
         put("/api/settings", ctx -> {

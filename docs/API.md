@@ -50,6 +50,12 @@ Member accounts get **403** everywhere except `/api/me/...`.
 | PUT | `/api/settings` | the same shape | every field required; applies to the next loan, renewal, return and eligibility check |
 | POST | `/api/settings/reset` | – | back to the defaults (14/28 days, 3/10 books, 0.50/0.25 per day, limit 5.00) |
 
+## Backup (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/backup` | – | downloads `campus-library-backup-<date>.json` with every member, loan, book, room, booking, waitlist entry, account (password **hashes**) and the settings; keep it somewhere safe |
+| POST | `/api/restore` | the backup file | replaces all data; the file is checked first (format, unique ids, loans and holds pointing at real members and books, at least one librarian), so a broken file changes nothing; the undo history is cleared |
+
 ## Notices
 | Method | Path | Notes |
 |---|---|---|
