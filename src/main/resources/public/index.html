@@ -309,7 +309,17 @@
       <section class="view" id="view-activity">
         <div class="dash-grid">
           <div class="card">
-            <div class="card-head"><h2>Activity log</h2><span class="muted small">Every loan event</span></div>
+            <div class="card-head"><h2>Activity log</h2><span class="muted small" id="activity-count">Every loan event</span></div>
+            <div class="activity-tools">
+              <select id="activity-type" aria-label="Event type">
+                <option value="">All events</option><option value="BORROWED">Borrowed</option><option value="RETURNED">Returned</option>
+                <option value="RENEWED">Renewed</option><option value="RESERVED">Reserved</option><option value="CANCELLED">Cancelled</option>
+                <option value="OVERDUE">Overdue</option><option value="FINE_CHARGED">Fine charged</option>
+                <option value="WAITLIST">Joined waitlist</option><option value="UNWAITLIST">Left waitlist</option><option value="SETTINGS">Settings</option>
+              </select>
+              <label class="search grow"><span data-icon="search"></span><input id="activity-search" type="search" placeholder="Member, book or loan" aria-label="Filter activity"></label>
+              <a class="btn small" id="export-activity" href="/api/export/activity.csv" download><span data-icon="download"></span>CSV</a>
+            </div>
             <ul class="timeline" id="activity"></ul>
           </div>
           <div class="card">

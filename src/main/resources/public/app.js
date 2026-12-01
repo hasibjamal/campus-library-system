@@ -280,7 +280,8 @@ async function refresh() {
   renderMembers();
   renderLoans();
   renderSchedule();
-  renderActivity(activity, $('#activity'));
+  state.activity = activity;
+  renderActivityLog();
   $('#tree').textContent = tree;
   $('#authors').innerHTML = Object.entries(authors).map(([a, titles]) =>
     `<div class="author"><b>${esc(a)}</b><span class="muted">${titles.map(esc).join(' · ')}</span></div>`).join('');
@@ -519,6 +520,20 @@ function renderActivity(lines, el) {
     return `<li><div class="tl-dot ${tone}">${icon(ic)}</div><div><div class="tl-text"><b>${esc(nice)}</b> ${esc(rest.join(' '))}</div><div class="tl-date">${esc(date)}</div></div></li>`;
   }).join('') : `<li>${emptyState('pulse', 'No activity yet.')}</li>`;
 }
+/** The Activity page: filters the log in the browser; the CSV link asks the server for the same filter. */
+function renderActivityLog() {
+  const type = $('#activity-type').value;
+  const q = $('#activity-search').value.trim().toLowerCase();
+  const lines = (state.activity || []).filter(l => (!type || l.split(' ')[1] === type) && (!q || l.toLowerCase().includes(q)));
+  renderActivity(lines, $('#activity'));
+  $('#activity-count').textContent = type || q ? `${lines.length} of ${(state.activity || []).length} events` : 'Every loan event';
+  const params = new URLSearchParams();
+  if (type) params.set('type', type);
+  if (q) params.set('q', q);
+  $('#export-activity').href = '/api/export/activity.csv' + (params.toString() ? '?' + params : '');
+}
+$('#activity-type').addEventListener('change', renderActivityLog);
+$('#activity-search').addEventListener('input', renderActivityLog);
 const memberName = (id) => (state.members.find(m => m.id === id) || { name: id }).name;
 
 // ------------------------------------------------------------------ books

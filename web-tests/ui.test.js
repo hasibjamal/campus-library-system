@@ -515,6 +515,19 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#settings-reset')); submitModal(); await tick(); await tick();
   check('settings reset', $('#set-student-loanDays').value === '14' && settings.student.loanDays === 14);
 
+  // activity filters
+  click($('#nav [data-view="activity"]'));
+  log.push('2026-09-01 BORROWED loan=L-1 member=M-1 book=B-1', '2026-09-02 RETURNED loan=L-1 member=M-1 book=B-1', '2026-09-02 BORROWED loan=L-2 member=M-1001 book=B-2');
+  click($('#undo')); await tick(); await tick();
+  $('#activity-type').value = 'BORROWED'; $('#activity-type').dispatchEvent(new w.Event('change'));
+  check('activity by type', $$('#activity li').every(li => li.textContent.includes('borrowed')) && $('#activity-count').textContent.includes(' of '));
+  $('#activity-search').value = 'M-1001'; $('#activity-search').dispatchEvent(new w.Event('input'));
+  check('activity search', $$('#activity li').length === 1);
+  check('activity csv link follows filters', $('#export-activity').getAttribute('href') === '/api/export/activity.csv?type=BORROWED&q=m-1001');
+  $('#activity-type').value = ''; $('#activity-type').dispatchEvent(new w.Event('change'));
+  $('#activity-search').value = ''; $('#activity-search').dispatchEvent(new w.Event('input'));
+  check('activity filters cleared', $('#export-activity').getAttribute('href') === '/api/export/activity.csv' && $('#activity-count').textContent === 'Every loan event');
+
   // staff accounts
   click($('#nav [data-view="accounts"]')); await tick(); await tick();
   check('accounts page lists logins', $$('#account-rows tr').length === 2 && $('#account-rows').textContent.includes('Member') && $('#account-rows').textContent.includes('you'));
