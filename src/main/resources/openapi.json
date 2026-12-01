@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Campus Library API",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "REST API of the Campus Library website: catalogue, members, loans, waitlist, study rooms and reports. Every endpoint except sign-in, sign-up, health and this document needs a signed-in account (LIBSESSION cookie or Authorization: Bearer token). Member accounts may only use the /api/me endpoints; everything else is for librarians. Errors always come back as JSON {status, error}."
   },
   "servers": [

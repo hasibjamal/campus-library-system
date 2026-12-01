@@ -23,8 +23,12 @@ Members can also **book study rooms** (08:00–22:00, max 3 hours, no double boo
 | ![Member details](docs/screenshots/member-details.png) | ![Dark mode](docs/screenshots/dashboard-dark.png) |
 | **Reports** | **Waitlist** |
 | ![Reports](docs/screenshots/reports.png) | ![Waitlist](docs/screenshots/waitlist.png) |
-| **API reference** | |
-| ![API reference](docs/screenshots/api-reference.png) | |
+| **API reference** | **Member portal** |
+| ![API reference](docs/screenshots/api-reference.png) | ![Member portal](docs/screenshots/member-portal.png) |
+| **Notices** | **Study rooms, week view** |
+| ![Notices](docs/screenshots/notices.png) | ![Week view](docs/screenshots/rooms-week.png) |
+| **Settings and backup** | **Member sign-up** |
+| ![Settings](docs/screenshots/settings.png) | ![Sign-up](docs/screenshots/sign-up.png) |
 
 <img src="docs/screenshots/mobile.png" alt="Phone layout" width="260" align="right">
 
@@ -46,12 +50,12 @@ docker compose down                           # stop; the database stays in the 
 
 Without Compose: `docker build -t campus-library .` then `docker run -p 7070:7070 -v library-data:/app/data campus-library`.
 
-**Sign in** as `librarian` with password `library123`. For a real deployment set your own password before the **first** start: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Accounts are saved in the database, so after that change the password from the website. Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
+**Sign in** as `librarian` with password `library123`. **Members** click *Create your account* on the sign-in card and use their member ID and the e-mail the library has (for example `M-1` / `aigerim@campus.edu`); they get their own portal page. For a real deployment set your own password before the **first** start: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Accounts are saved in the database, so after that change the password from the website. Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
 API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-website-javalin-sqlite.md).
 
 | Committee checklist | Where |
 |---|---|
-| Working website | `http://localhost:7070` — sign-in, Dashboard, Catalogue (covers, waitlist), Members, Loans, Study rooms, Reports, Activity; light and dark mode; works on phones |
+| Working website | `http://localhost:7070` — sign-in and member sign-up, Dashboard, Catalogue (covers, ISBN, copies, waitlist), Members, Loans, Study rooms (day and week), Notices, Reports, Accounts, Settings (rules, backup), Activity, member portal; light and dark mode; works on phones |
 | Frontend code | `src/main/resources/public/` (`index.html`, `app.js`, `styles.css`) |
 | Backend code | `src/main/java/edu/campus/library/` (`web`, `service`, `domain`, `infra`) |
 | API endpoints | `docs/API.md`, OpenAPI file `/api/openapi.json`, reference page `/api-docs.html` — tested over HTTP in `ApiServerTest` and `AuthApiTest`; website flows tested in `web-tests/` |
@@ -60,7 +64,7 @@ API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-we
 | Live demo | see "Website demo" below |
 | Deployment | `Dockerfile` + `docker-compose.yml`; CI builds the image and checks it answers |
 
-### Website demo (about 8 minutes)
+### Website demo (about 12 minutes)
 0. **Sign in** as `librarian` (wrong password first, to show the error).
 1. **Dashboard**: live numbers, *Needs attention*, today's room bookings, books-by-section chart, most borrowed books. Press **?** to show the keyboard shortcuts; toggle **dark mode**.
 2. **Catalogue**: search, filter by section and availability, **sort** by title or year, page through the results; **Add book**, **Edit**, **Delete**; **Export** the catalogue as CSV.
@@ -72,7 +76,11 @@ API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-we
 8. **Catalogue**: edit a book, add a description and a cover address; click the title to open its details.
 9. **Members / Loans**: click column headers to sort; page through long lists.
 10. **Reports**: switch between 3, 6 and 12 months. Then open **API reference** in the sidebar and press *Try it* on `/api/reports`.
-11. Stop and restart the server: everything is still there (SQLite).
+11. **Accounts**: sign out, click *Create your account*, sign up as member `M-1` (`aigerim@campus.edu`) and sign in: the **member portal** shows only Aigerim's loans; reserve a book and join a waitlist from there. Sign back in as `librarian`: the new account is on the **Accounts** page.
+12. **Catalogue**: give a book an ISBN and 2 copies; lend it twice and see *Available · 1/2* then *On loan*.
+13. **Settings**: change the student loan length to 7 days, lend a book and show the new due date; **Download backup**, delete a book, **Restore from file** and the book is back.
+14. **Notices** after an overdue scan; **Study rooms → Week**; **Activity** filtered to *Returned* and exported as CSV.
+15. Stop and restart the server: everything is still there (SQLite).
 
 ## How to run (console)
 

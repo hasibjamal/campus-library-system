@@ -59,7 +59,7 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class ApiServer {
     /** Shown by /api/health; keep in step with pom.xml. */
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.3.0";
     private volatile String openApiJson;
 
     private final LibraryFacade library;
