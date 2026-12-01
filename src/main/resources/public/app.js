@@ -33,6 +33,7 @@ const ICONS = {
   'chev-left': '<path d="m15 6-6 6 6 6"/>',
   'chev-right': '<path d="m9 6 6 6-6 6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
 };
@@ -61,6 +62,7 @@ async function request(method, path, body, raw) {
     options.headers['Content-Type'] = raw ? 'text/plain' : 'application/json';
   }
   const res = await fetch(path, options);
+  if (res.status === 401 && !path.startsWith('/api/auth/login')) showLogin();
   if (res.status === 204) return null;
   const type = res.headers.get('Content-Type') || '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
@@ -774,7 +776,48 @@ document.addEventListener('keydown', (e) => {
   if (hit) { e.preventDefault(); hit[2](); }
 });
 
+// ------------------------------------------------------------------ login
+function showLogin(message) {
+  $('#login-screen').hidden = false;
+  $('#user-box').hidden = true;
+  $('#login-error').hidden = !message;
+  $('#login-error').textContent = message || '';
+  setTimeout(() => $('#login-pass').focus(), 0);
+}
+function showUser(name) {
+  $('#login-screen').hidden = true;
+  $('#user-box').hidden = !name;
+  $('#user-name').textContent = name || '';
+  $('#user-avatar').textContent = (name || '?')[0].toUpperCase();
+}
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('#login-user').value.trim(), password = $('#login-pass').value;
+  if (!username || !password) { showLogin('Enter your username and password.'); return; }
+  try {
+    const r = await api('POST', '/api/auth/login', { username, password });
+    $('#login-pass').value = '';
+    showUser(r.username);
+    await refresh();
+  } catch (ex) {
+    showLogin(ex.message);
+  }
+});
+$('#logout').addEventListener('click', async () => {
+  try { await api('POST', '/api/auth/logout'); } catch (e) { /* already signed out */ }
+  showLogin();
+});
+async function start() {
+  try {
+    const me = await api('GET', '/api/auth/me');
+    showUser(me.loginRequired ? me.username : '');
+  } catch (e) {
+    return;   // the login screen is showing
+  }
+  await refresh();
+}
+
 // ------------------------------------------------------------------ start
 restorePrefs();
 paintIcons();
-refresh().catch(e => toast('Cannot reach the server: ' + e.message, true));
+start().catch(e => toast('Cannot reach the server: ' + e.message, true));
