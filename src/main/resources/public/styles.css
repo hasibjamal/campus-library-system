@@ -470,3 +470,6 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .activity-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .activity-tools select { height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); padding: 0 10px; }
 .activity-tools .search { min-width: 160px; }
+
+.backup-card { margin-top: 18px; }
+.backup-card p { margin: 0; }

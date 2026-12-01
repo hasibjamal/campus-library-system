@@ -333,6 +333,28 @@ $('#settings-reset').addEventListener('click', () => confirmDialog('Back to the 
   'Students 14 days and 3 books, staff 28 days and 10 books, fines 0.50 and 0.25 per day, borrowing stops above 5.00.', 'Reset',
   async () => { fillSettings(await api('POST', '/api/settings/reset')); return 'Default rules restored'; }));
 
+async function restoreFromFile(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (ex) {
+    toast('That file is not a backup (it is not JSON).', true);
+    return;
+  }
+  if (data.app !== 'campus-library') { toast('That file is not a Campus Library backup.', true); return; }
+  confirmDialog('Restore this backup?',
+    `Backup from ${data.takenOn}: ${(data.members || []).length} members, ${(data.loans || []).length} loans. Everything stored now will be replaced, and undo history is cleared.`,
+    'Replace all data', async () => {
+      const r = await api('POST', '/api/restore', data);
+      return `Backup restored: ${r.books} books, ${r.members} members, ${r.loans} loans`;
+    });
+}
+$('#restore-file').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) restoreFromFile(f);
+});
+
 // ------------------------------------------------------------------ notices
 state.noticeChannel = '';
 function noticeHtml(n, showMember) {

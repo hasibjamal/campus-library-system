@@ -28,7 +28,7 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
-const notices = [];
+const notices = [], restores = [];
 const defaultSettings = { student: { loanDays: 14, maxLoans: 3, finePerDay: '0.50', graceDays: 0, fineCap: '20.00' },
   staff: { loanDays: 28, maxLoans: 10, finePerDay: '0.25', graceDays: 2, fineCap: '10.00' }, fineLimit: '5.00' };
 let settings = JSON.parse(JSON.stringify(defaultSettings));
@@ -82,6 +82,7 @@ function handle(method, path, body) {
       busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
       topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
   }
+  if (p === '/api/restore') { restores.push(body); return json(200, { restored: true, books: 2, members: (body.members || []).length, loans: 0 }); }
   if (p === '/api/settings' && method === 'GET') return json(200, settings);
   if (p === '/api/settings' && method === 'PUT') {
     if (body.student.loanDays < 1) return json(400, { error: 'Loan days must be between 1 and 365' });
@@ -527,6 +528,19 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   $('#activity-type').value = ''; $('#activity-type').dispatchEvent(new w.Event('change'));
   $('#activity-search').value = ''; $('#activity-search').dispatchEvent(new w.Event('input'));
   check('activity filters cleared', $('#export-activity').getAttribute('href') === '/api/export/activity.csv' && $('#activity-count').textContent === 'Every loan event');
+
+  // backup and restore
+  check('backup download link', $('#download-backup').getAttribute('href') === '/api/backup' && $('#download-backup').hasAttribute('download'));
+  const fakeFile = (text) => ({ text: async () => text });
+  const restoresBefore = restores.length;
+  const pick = (text) => { Object.defineProperty($('#restore-file'), 'files', { value: [fakeFile(text)], configurable: true });
+    $('#restore-file').dispatchEvent(new w.Event('change')); };
+  pick('not json'); await tick();
+  check('restore refuses non-JSON', lastToast().includes('not JSON') && restores.length === restoresBefore);
+  pick('{"app":"campus-library","format":1,"takenOn":"2026-09-01","members":[{"id":"M-1"}],"loans":[]}'); await tick();
+  check('restore asks first', !$('#modal').hidden && $('#modal-body').textContent.includes('1 members'));
+  submitModal(); await tick(); await tick();
+  check('restore sent', restores.length === restoresBefore + 1 && lastToast().includes('Backup restored'));
 
   // staff accounts
   click($('#nav [data-view="accounts"]')); await tick(); await tick();

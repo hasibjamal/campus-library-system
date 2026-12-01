@@ -260,6 +260,16 @@
             <button type="submit" class="btn primary">Save rules</button>
           </div>
         </form>
+        <div class="card settings backup-card">
+          <div class="card-head"><h2>Backup</h2><span class="muted small">Everything in one file: books, members, loans, rooms, waitlists, accounts and these rules</span></div>
+          <p class="muted">Download a backup before big changes and keep it somewhere safe; it contains the password hashes of every account.
+            Restoring replaces <b>all</b> current data with the file.</p>
+          <div class="settings-actions">
+            <label class="btn" for="restore-file"><span data-icon="upload"></span>Restore from file…</label>
+            <input type="file" id="restore-file" accept="application/json,.json" hidden>
+            <a class="btn primary" id="download-backup" href="/api/backup" download><span data-icon="download"></span>Download backup</a>
+          </div>
+        </div>
       </section>
 
       <!-- ACCOUNTS -->
