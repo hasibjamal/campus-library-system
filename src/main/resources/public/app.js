@@ -582,7 +582,8 @@ function renderLoans() {
     const due = l.dueDate
       ? `${esc(l.dueDate)}${l.daysLate > 0 ? ` <span class="badge bad">${l.daysLate} d late</span>` : ''}${l.renewals ? ' <span class="badge mute">renewed</span>' : ''}`
       : '<span class="muted">—</span>';
-    return `<tr>
+    const late = l.state === 'OVERDUE' || l.daysLate > 0;
+    return `<tr class="${late ? 'row-late' : ''}">
       <td><div class="person"><div class="avatar" style="background:${gradient(l.bookTitle)}">${esc(initials(l.bookTitle))}</div>
         <div><b>${esc(l.bookTitle)}</b><div class="sub">${esc(l.bookId)} · ${esc(l.id)}</div></div></div></td>
       <td>${esc(l.memberName)}<div class="sub">${esc(l.memberId)}</div></td>

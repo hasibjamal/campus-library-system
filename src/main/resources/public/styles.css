@@ -177,6 +177,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .table td { padding: 12px 18px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tr:last-child td { border-bottom: none; }
 .table tr:hover td { background: var(--surface-2); }
+.table tr.row-late td { background: color-mix(in srgb, var(--bad-soft) 55%, transparent); }
+.table tr.row-late td:first-child { box-shadow: inset 4px 0 0 var(--bad); }
 .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .person { display: flex; align-items: center; gap: 12px; }
 .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #fff; flex: none; }
