@@ -107,8 +107,21 @@ public class LoanService {
         return flagged;
     }
 
+    /** True while at least one copy of the book is on the shelf. */
     public boolean isAvailable(String bookId) {
-        return loans.findAll().stream().noneMatch(l -> l.bookId().equals(bookId) && l.holdsBook());
+        return copiesFree(bookId) > 0;
+    }
+
+    /** Copies on the shelf: the book's copies minus those reserved, borrowed or overdue. */
+    public int copiesFree(String bookId) {
+        int copies = catalog.findBook(bookId).map(Book::copies).orElse(1);
+        long out = loans.findAll().stream().filter(l -> l.bookId().equals(bookId) && l.holdsBook()).count();
+        return (int) Math.max(0, copies - out);
+    }
+
+    /** Copies currently reserved, borrowed or overdue. */
+    public int copiesOut(String bookId) {
+        return (int) loans.findAll().stream().filter(l -> l.bookId().equals(bookId) && l.holdsBook()).count();
     }
 
     public List<Loan> activeLoansOf(String memberId) {
@@ -134,7 +147,9 @@ public class LoanService {
     private Loan openLoan(String memberId, String bookId) {
         Member member = members.get(memberId);
         Book book = catalog.getBook(bookId);
-        eligibility.check(new LoanRequest(member, book, activeLoansOf(memberId).size(), isAvailable(bookId)));
+        List<Loan> active = activeLoansOf(memberId);
+        boolean hasCopy = active.stream().anyMatch(l -> l.bookId().equals(bookId));
+        eligibility.check(new LoanRequest(member, book, active.size(), copiesFree(bookId), hasCopy));
         Loan loan = new Loan(ids.next("L"), bookId, memberId, date.today());
         return loans.save(loan);
     }

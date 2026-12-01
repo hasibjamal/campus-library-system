@@ -139,6 +139,23 @@ public class LibraryFacade {
         return catalog.addBook(sectionPath, title, author, year, description, coverUrl);
     }
 
+    /** Sets ISBN and copies; there can never be fewer copies than are out right now. */
+    public Book setBookStock(String bookId, String isbn, int copies) {
+        int out = loans.copiesOut(bookId);
+        if (copies < out) {
+            throw new IllegalStateException(out + " copies of " + bookId + " are out; there must be at least that many");
+        }
+        return catalog.setStock(bookId, isbn, copies);
+    }
+
+    public int copiesFree(String bookId) {
+        return loans.copiesFree(bookId);
+    }
+
+    public java.util.Optional<Book> findByIsbn(String isbn) {
+        return catalog.findByIsbn(isbn);
+    }
+
     public Book setBookDetails(String bookId, String description, String coverUrl) {
         return catalog.setDetails(bookId, description, coverUrl);
     }
