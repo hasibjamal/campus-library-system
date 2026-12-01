@@ -47,8 +47,8 @@ public class SqliteCatalogRepository implements CatalogRepository {
             try (PreparedStatement sec = c.prepareStatement(
                          "INSERT INTO sections (id, parent_id, name, position) VALUES (?, ?, ?, ?)");
                  PreparedStatement book = c.prepareStatement(
-                         "INSERT INTO books (id, section_id, title, author, year, position, description, cover_url)"
-                                 + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                         "INSERT INTO books (id, section_id, title, author, year, position, description, cover_url,"
+                                 + " isbn, copies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                 writeSection(newRoot, null, 0, new int[] {0}, sec, book);
             }
             c.commit();
@@ -83,6 +83,8 @@ public class SqliteCatalogRepository implements CatalogRepository {
                 book.setInt(6, pos);
                 book.setString(7, b.description());
                 book.setString(8, b.coverUrl());
+                book.setString(9, b.isbn());
+                book.setInt(10, b.copies());
                 book.executeUpdate();
             }
             pos++;
@@ -117,10 +119,12 @@ public class SqliteCatalogRepository implements CatalogRepository {
             Map<Integer, List<Node>> children = new HashMap<>();
             parents.forEach((id, parent) ->
                     children.computeIfAbsent(parent, k -> new ArrayList<>()).add(new Node(positions.get(id), sections.get(id))));
-            try (ResultSet rs = st.executeQuery("SELECT id, section_id, title, author, year, position, description, cover_url FROM books")) {
+            try (ResultSet rs = st.executeQuery("SELECT id, section_id, title, author, year, position, description, cover_url, isbn, copies"
+                    + " FROM books")) {
                 while (rs.next()) {
                     Book b = new Book(rs.getString("id"), rs.getString("title"), rs.getString("author"), rs.getInt("year"),
-                            rs.getString("description"), rs.getString("cover_url"));
+                            rs.getString("description"), rs.getString("cover_url"), rs.getString("isbn"),
+                            rs.getInt("copies"));
                     children.computeIfAbsent(rs.getInt("section_id"), k -> new ArrayList<>())
                             .add(new Node(rs.getInt("position"), b));
                 }

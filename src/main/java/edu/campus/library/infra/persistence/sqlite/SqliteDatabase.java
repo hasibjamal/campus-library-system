@@ -28,13 +28,16 @@ public final class SqliteDatabase {
             + " joined_on TEXT NOT NULL, status TEXT NOT NULL, ready_on TEXT)",
         "CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, section_id INTEGER NOT NULL, title TEXT NOT NULL,"
             + " author TEXT NOT NULL, year INTEGER NOT NULL, position INTEGER NOT NULL,"
-            + " description TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '')"
+            + " description TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '',"
+            + " isbn TEXT NOT NULL DEFAULT '', copies INTEGER NOT NULL DEFAULT 1)"
     };
 
     /** Columns added after version 1.1. Older database files get them on first start. */
     private static final String[][] ADDED_COLUMNS = {
         {"books", "description", "TEXT NOT NULL DEFAULT ''"},
         {"books", "cover_url", "TEXT NOT NULL DEFAULT ''"},
+        {"books", "isbn", "TEXT NOT NULL DEFAULT ''"},
+        {"books", "copies", "INTEGER NOT NULL DEFAULT 1"},
     };
 
     private final String url;

@@ -70,4 +70,14 @@ class FileRepositoryTest extends RepositoryContractTest {
         assertEquals(edu.campus.library.domain.hold.HoldStatus.READY,
                 new FileRepositoryFactory(dir).holds().findById("H-1").orElseThrow().status());
     }
+
+    @Test
+    void isbnAndCopiesArePersisted() {
+        edu.campus.library.domain.catalog.Section root = new edu.campus.library.domain.catalog.Section("Catalogue");
+        root.add(new edu.campus.library.domain.catalog.Book("B-1", "Design Patterns", "Gamma", 1994, "", "", "9780201633610", 3));
+        factory().catalog().saveRoot(root);
+        var back = new FileRepositoryFactory(dir).catalog().loadRoot().books().findFirst().orElseThrow();
+        assertEquals(3, back.copies());
+        assertEquals("9780201633610", back.isbn());
+    }
 }

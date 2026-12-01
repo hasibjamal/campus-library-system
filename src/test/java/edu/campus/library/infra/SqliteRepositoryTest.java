@@ -153,6 +153,8 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         Book back = new SqliteRepositoryFactory(old).catalog().loadRoot().books().findFirst().orElseThrow();
         assertEquals("Sapiens", back.title());
         assertEquals("", back.description());
+        assertEquals("", back.isbn());
+        assertEquals(1, back.copies(), "older files mean one copy");
     }
 
     @Test
@@ -165,5 +167,15 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         assertEquals("M-1", back.memberId());
         assertEquals(edu.campus.library.domain.account.Role.MEMBER, back.role());
         assertEquals(null, reopen().accounts().findById("dana").orElseThrow().memberId());
+    }
+
+    @Test
+    void isbnAndCopiesArePersisted() {
+        Section root = new Section("Catalogue");
+        root.add(new Book("B-1", "Design Patterns", "Gamma", 1994, "", "", "9780201633610", 3));
+        factory().catalog().saveRoot(root);
+        Book back = reopen().catalog().loadRoot().books().findFirst().orElseThrow();
+        assertEquals("9780201633610", back.isbn());
+        assertEquals(3, back.copies());
     }
 }
