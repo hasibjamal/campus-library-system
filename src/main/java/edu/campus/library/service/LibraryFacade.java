@@ -41,11 +41,12 @@ public class LibraryFacade {
     private final IdGenerator ids;
     private final Map<String, CatalogImporter> importers;
     private final HoldService holds;
+    private final edu.campus.library.service.notice.NoticeLog notices;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
                          SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
-                         HoldService holds) {
+                         HoldService holds, edu.campus.library.service.notice.NoticeLog notices) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -55,8 +56,19 @@ public class LibraryFacade {
         this.date = date;
         this.ids = ids;
         this.holds = holds;
+        this.notices = notices;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- notices -----
+    /** Every message sent to members, newest first. */
+    public List<edu.campus.library.service.notice.Notice> notices() {
+        return notices.all();
+    }
+
+    public List<edu.campus.library.service.notice.Notice> noticesFor(String memberId) {
+        return notices.forMember(memberId);
     }
 
     // ----- waitlist -----

@@ -392,4 +392,16 @@ class ApiServerTest {
             assertTrue(doc.has("\"" + path + "\""), path);
         }
     }
+
+    @Test
+    void noticesSentToMembersAreListed() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertEquals("[]", get("/api/notices").body());
+        post("/api/clock/advance", "{\"days\":20}");
+        post("/api/loans/overdue-scan", null);
+        Res all = get("/api/notices");
+        assertTrue(all.has("\"memberId\":\"M-1\"") && all.has("\"channel\":\"email\"") && all.has("\"date\":\"2026-09-21\""), all.body());
+        assertTrue(get("/api/notices?channel=sms").has("\"channel\":\"sms\"") && !get("/api/notices?channel=sms").has("\"email\""));
+        assertEquals("[]", get("/api/notices?memberId=M-2").body());
+    }
 }

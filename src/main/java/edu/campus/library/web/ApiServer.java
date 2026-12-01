@@ -167,6 +167,7 @@ public class ApiServer {
             out.put("loans", library.loans().stream().filter(l -> l.memberId().equals(memberId))
                     .sorted(Comparator.comparing(Loan::createdOn).reversed()).map(this::loanView).toList());
             out.put("holds", library.waitlistOf(memberId).stream().map(this::holdView).toList());
+            out.put("notices", library.noticesFor(memberId));
             out.put("today", library.today().toString());
             ctx.json(out);
         });
@@ -323,6 +324,15 @@ public class ApiServer {
         post("/api/loans/{id}/return", ctx -> ctx.json(loanView(library.returnBook(ctx.pathParam("id")))));
         post("/api/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(ctx.pathParam("id")))));
         post("/api/loans/overdue-scan", ctx -> ctx.json(library.scanOverdue().stream().map(this::loanView).toList()));
+
+        // notices sent to members (overdue reminders, "your book is ready")
+        get("/api/notices", ctx -> {
+            String memberId = ctx.queryParam("memberId");
+            String channel = ctx.queryParam("channel");
+            ctx.json((memberId == null ? library.notices() : library.noticesFor(memberId)).stream()
+                    .filter(n -> channel == null || n.channel().equalsIgnoreCase(channel))
+                    .toList());
+        });
 
         // waitlist (holds on books that are out)
         get("/api/holds", ctx -> {

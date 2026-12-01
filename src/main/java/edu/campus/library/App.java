@@ -44,6 +44,8 @@ import edu.campus.library.service.importing.TsvBookImporter;
 import edu.campus.library.ui.ConsoleMenu;
 import edu.campus.library.web.ApiServer;
 import edu.campus.library.service.auth.AccountService;
+import edu.campus.library.service.notice.LoggedChannel;
+import edu.campus.library.service.notice.NoticeLog;
 import edu.campus.library.service.auth.AuthService;
 
 import java.io.PrintStream;
@@ -141,9 +143,12 @@ public final class App {
 
         // Observer: subject + subscribers
         LoanEvents events = new LoanEvents();
-        List<NotificationChannel> channels = List.of(
+        NoticeLog notices = new NoticeLog();
+        List<NotificationChannel> channels = java.util.stream.Stream.<NotificationChannel>of(
                 new EmailChannel(new QuickMailClient(out)),   // Adapter over the vendor SDK
-                new SmsChannel(out));
+                new SmsChannel(out))
+                .map(c -> (NotificationChannel) new LoggedChannel(c, notices, date::today))   // Decorator records every notice
+                .toList();
         events.subscribe(new OverdueNoticeListener(members, channels));
         ActivityLog activity = new ActivityLog();
         events.subscribe(activity);
@@ -178,7 +183,7 @@ public final class App {
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
                 new CommandHistory(), activity, date, ids,
                 List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
-                holdService);
+                holdService, notices);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */
