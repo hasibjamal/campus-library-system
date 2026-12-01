@@ -43,8 +43,8 @@ import edu.campus.library.service.importing.CsvBookImporter;
 import edu.campus.library.service.importing.TsvBookImporter;
 import edu.campus.library.ui.ConsoleMenu;
 import edu.campus.library.web.ApiServer;
+import edu.campus.library.service.auth.AccountService;
 import edu.campus.library.service.auth.AuthService;
-import edu.campus.library.service.auth.PasswordHasher;
 
 import java.io.PrintStream;
 import java.math.BigDecimal;
@@ -101,12 +101,23 @@ public final class App {
         return new ApiServer(build(factory, startDate, out), storeLabel).start(port);
     }
 
-    /** Same, with librarian login: the account "librarian" with the given password. */
+    /**
+     * Same, with sign-in. Accounts are stored with the rest of the data; on a new database the
+     * account "librarian" is created with the given password.
+     */
     public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
                                      PrintStream out, String storeLabel, String librarianPassword) {
-        AuthService auth = new AuthService(Map.of("librarian", PasswordHasher.hash(librarianPassword)),
-                java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
-        return new ApiServer(build(factory, startDate, out), storeLabel, auth).start(port);
+        LibraryFacade library = build(factory, startDate, out);
+        AccountService accounts = new AccountService(factory.accounts(), id -> {
+            try {
+                return java.util.Optional.of(library.member(id));
+            } catch (java.util.NoSuchElementException e) {
+                return java.util.Optional.empty();
+            }
+        }, library::today);
+        accounts.ensureLibrarian("librarian", librarianPassword);
+        AuthService auth = new AuthService(accounts, java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
+        return new ApiServer(library, storeLabel, auth).start(port);
     }
 
     private static String option(List<String> options, String prefix, String fallback) {

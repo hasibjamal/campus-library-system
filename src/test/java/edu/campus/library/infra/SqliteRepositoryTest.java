@@ -154,4 +154,16 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         assertEquals("Sapiens", back.title());
         assertEquals("", back.description());
     }
+
+    @Test
+    void accountsArePersisted() {
+        factory().accounts().save(new edu.campus.library.domain.account.Account("aigerim", "pbkdf2$hash",
+                edu.campus.library.domain.account.Role.MEMBER, "M-1", DAY));
+        factory().accounts().save(new edu.campus.library.domain.account.Account("dana", "pbkdf2$other",
+                edu.campus.library.domain.account.Role.LIBRARIAN, null, DAY));
+        var back = reopen().accounts().findById("aigerim").orElseThrow();
+        assertEquals("M-1", back.memberId());
+        assertEquals(edu.campus.library.domain.account.Role.MEMBER, back.role());
+        assertEquals(null, reopen().accounts().findById("dana").orElseThrow().memberId());
+    }
 }

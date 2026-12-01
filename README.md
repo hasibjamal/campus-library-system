@@ -46,7 +46,7 @@ docker compose down                           # stop; the database stays in the 
 
 Without Compose: `docker build -t campus-library .` then `docker run -p 7070:7070 -v library-data:/app/data campus-library`.
 
-**Sign in** as `librarian` with password `library123`. For a real deployment set your own password first: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
+**Sign in** as `librarian` with password `library123`. For a real deployment set your own password before the **first** start: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Accounts are saved in the database, so after that change the password from the website. Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
 API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-website-javalin-sqlite.md).
 
 | Committee checklist | Where |
