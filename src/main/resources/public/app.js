@@ -290,6 +290,14 @@ function renderBooks() {
     (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id).toLowerCase().includes(q)) &&
     (!section || b.section === section || b.section.startsWith(section + '/')) &&
     (!state.bookFilter || (state.bookFilter === 'available') === b.available));
+  const sorters = {
+    title: (a, b) => a.title.localeCompare(b.title),
+    author: (a, b) => a.author.localeCompare(b.author),
+    year: (a, b) => a.year - b.year,
+    'year-desc': (a, b) => b.year - a.year,
+  };
+  const sorter = sorters[$('#book-sort').value];
+  if (sorter) list.sort(sorter);
   $('#book-grid').innerHTML = list.length ? list.map(b => `
     <article class="book">
       <div class="cover" style="background:${gradient(b.title)}">
@@ -310,6 +318,7 @@ function renderBooks() {
 }
 $('#book-search').addEventListener('input', renderBooks);
 $('#book-section').addEventListener('change', renderBooks);
+$('#book-sort').addEventListener('change', renderBooks);
 $$('#book-availability button').forEach(b => b.addEventListener('click', () => {
   state.bookFilter = b.dataset.filter;
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x === b));

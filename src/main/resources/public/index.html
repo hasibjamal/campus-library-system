@@ -85,6 +85,13 @@
         <div class="toolbar">
           <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section"></label>
           <select id="book-section"><option value="">All sections</option></select>
+          <select id="book-sort" title="Sort books">
+            <option value="">Catalogue order</option>
+            <option value="title">Title A–Z</option>
+            <option value="author">Author A–Z</option>
+            <option value="year-desc">Newest first</option>
+            <option value="year">Oldest first</option>
+          </select>
           <div class="segmented" id="book-availability">
             <button data-filter="" class="on">All</button><button data-filter="available">Available</button><button data-filter="loaned">On loan</button>
           </div>
