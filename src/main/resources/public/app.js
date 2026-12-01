@@ -554,7 +554,9 @@ function renderLoans() {
     const n = s ? state.loans.filter(l => l.state === s).length : state.loans.length;
     return `<button data-filter="${s}" class="${s === state.loanState ? 'on' : ''}">${s ? s[0] + s.slice(1).toLowerCase() : 'All'} <span class="count">${n}</span></button>`;
   }).join('');
-  const list = state.loans.filter(l => !state.loanState || l.state === state.loanState);
+  const q = $('#loan-search').value.trim().toLowerCase();
+  const list = state.loans.filter(l => (!state.loanState || l.state === state.loanState) &&
+    (!q || [l.bookTitle, l.bookId, l.memberName, l.memberId, l.id].join(' ').toLowerCase().includes(q)));
   $('#loan-rows').innerHTML = list.length ? list.map(l => {
     const buttons = [];
     if (l.state === 'RESERVED') buttons.push(['pickup', 'Pick up', ''], ['cancel', 'Cancel', 'danger']);
@@ -574,6 +576,7 @@ function renderLoans() {
     </tr>`;
   }).join('') : `<tr><td colspan="6">${emptyState('swap', 'No loans here.')}</td></tr>`;
 }
+$('#loan-search').addEventListener('input', renderLoans);
 $('#loan-state').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
