@@ -73,6 +73,7 @@ class ApiServerTest {
         assertTrue(home.has("<title>Campus Library</title>"));
         assertEquals(200, get("/app.js").status());
         assertEquals(200, get("/styles.css").status());
+        assertEquals(200, get("/favicon.svg").status());
         Res health = get("/api/health");
         assertTrue(health.has("\"version\":\"" + ApiServer.VERSION + "\"") && health.has("\"uptimeSeconds\":") && health.has("\"startedAt\":"));
         assertTrue(health.has("\"status\":\"ok\"") && health.has("\"store\":\"memory\"") && health.has("2026-09-01"));
