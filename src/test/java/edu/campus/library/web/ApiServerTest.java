@@ -213,4 +213,16 @@ class ApiServerTest {
         assertTrue(get("/api/loans").has("\"bookId\":\"B-6\""));
         assertTrue(get("/api/books/B-6").has("\"available\":false"));
     }
+
+    @Test
+    void booksCanBeSortedAndFilteredByAvailability() throws Exception {
+        String byTitle = get("/api/books?sort=title").body();
+        assertTrue(byTitle.indexOf("Clean Architecture") < byTitle.indexOf("Sapiens"));
+        String byYearDesc = get("/api/books?sort=year&order=desc").body();
+        assertTrue(byYearDesc.indexOf("\"title\":\"Head First Design Patterns\"") < byYearDesc.indexOf("\"title\":\"Design Patterns\""));
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertTrue(!get("/api/books?available=true").has("\"id\":\"B-1\""));
+        assertTrue(get("/api/books?available=false").has("\"id\":\"B-1\""));
+        assertEquals(400, get("/api/books?sort=colour").status());
+    }
 }

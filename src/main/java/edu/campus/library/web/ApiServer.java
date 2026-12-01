@@ -173,13 +173,39 @@ public class ApiServer {
     private void listBooks(Context ctx) {
         String q = ctx.queryParam("q");
         String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
-        ctx.json(library.catalogueEntries().stream()
+        String available = ctx.queryParam("available");
+        List<BookView> books = library.catalogueEntries().stream()
                 .filter(e -> needle.isEmpty()
                         || e.book().title().toLowerCase(Locale.ROOT).contains(needle)
                         || e.book().author().toLowerCase(Locale.ROOT).contains(needle)
                         || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle))
                 .map(e -> BookView.of(e, library.isAvailable(e.book().id())))
-                .toList());
+                .filter(v -> available == null || v.available() == Boolean.parseBoolean(available))
+                .toList();
+        String sort = ctx.queryParam("sort");
+        if (sort != null) {
+            Comparator<BookView> order = switch (sort) {
+                case "title" -> Comparator.comparing((BookView v) -> v.title().toLowerCase(Locale.ROOT));
+                case "author" -> Comparator.comparing((BookView v) -> v.author().toLowerCase(Locale.ROOT));
+                case "year" -> Comparator.comparingInt(BookView::year);
+                case "id" -> Comparator.comparingLong((BookView v) -> idNumber(v.id()));
+                default -> throw new IllegalArgumentException("sort must be id, title, author or year");
+            };
+            if ("desc".equalsIgnoreCase(ctx.queryParam("order"))) {
+                order = order.reversed();
+            }
+            books = books.stream().sorted(order).toList();
+        }
+        ctx.json(books);
+    }
+
+    /** Numeric part of ids like B-12, so B-2 sorts before B-10. */
+    private static long idNumber(String id) {
+        try {
+            return Long.parseLong(id.substring(id.lastIndexOf('-') + 1));
+        } catch (NumberFormatException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private void createBook(Context ctx) {
