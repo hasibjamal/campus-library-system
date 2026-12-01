@@ -61,4 +61,13 @@ class FileRepositoryTest extends RepositoryContractTest {
         Files.writeString(dir.resolve("loans.dat"), "not a serialised object");
         assertThrows(UncheckedIOException.class, () -> new FileRepositoryFactory(dir).loans());
     }
+
+    @Test
+    void holdsArePersisted() {
+        edu.campus.library.domain.hold.Hold h = new edu.campus.library.domain.hold.Hold("H-1", "B-1", "M-1", DAY);
+        h.markReady(DAY.plusDays(2));
+        factory().holds().save(h);
+        assertEquals(edu.campus.library.domain.hold.HoldStatus.READY,
+                new FileRepositoryFactory(dir).holds().findById("H-1").orElseThrow().status());
+    }
 }

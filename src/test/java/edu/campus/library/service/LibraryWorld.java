@@ -16,7 +16,6 @@ import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
 import edu.campus.library.service.eligibility.HoldCheck;
 import edu.campus.library.domain.hold.Hold;
-import edu.campus.library.infra.persistence.InMemoryRepository;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -38,13 +37,14 @@ class LibraryWorld {
     final MemberService members;
     final CatalogService catalog;
     final LoanService loans;
-    final Repository<Hold> holdRepo = new InMemoryRepository<>();
+    final Repository<Hold> holdRepo;
     final HoldService holds;
 
     LibraryWorld(RepositoryFactory factory) {
         memberRepo = factory.members();
         loanRepo = factory.loans();
         catalogRepo = factory.catalog();
+        holdRepo = factory.holds();
         IdGenerator ids = new IdGenerator(1000);
         if (memberRepo.findAll().isEmpty()) {
             memberRepo.save(student("M-1"));

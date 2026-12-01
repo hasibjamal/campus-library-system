@@ -22,6 +22,8 @@ public final class SqliteDatabase {
             + " end_hour INTEGER NOT NULL, purpose TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS sections (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL,"
             + " position INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS holds (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, member_id TEXT NOT NULL,"
+            + " joined_on TEXT NOT NULL, status TEXT NOT NULL, ready_on TEXT)",
         "CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, section_id INTEGER NOT NULL, title TEXT NOT NULL,"
             + " author TEXT NOT NULL, year INTEGER NOT NULL, position INTEGER NOT NULL)"
     };

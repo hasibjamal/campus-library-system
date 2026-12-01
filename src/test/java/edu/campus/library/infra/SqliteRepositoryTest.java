@@ -117,4 +117,15 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         again.saveRoot(back);
         assertEquals(2, reopen().catalog().loadRoot().books().count());
     }
+
+    @Test
+    void holdsArePersisted() {
+        edu.campus.library.domain.hold.Hold h = new edu.campus.library.domain.hold.Hold("H-1", "B-1", "M-1", DAY);
+        h.markReady(DAY.plusDays(2));
+        factory().holds().save(h);
+        edu.campus.library.domain.hold.Hold back = reopen().holds().findById("H-1").orElseThrow();
+        assertEquals(edu.campus.library.domain.hold.HoldStatus.READY, back.status());
+        assertEquals(DAY.plusDays(2), back.readyOn());
+        assertEquals("M-1", back.memberId());
+    }
 }
