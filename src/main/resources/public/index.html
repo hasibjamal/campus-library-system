@@ -149,10 +149,16 @@
         </div>
         <div class="card flush">
           <table class="table">
-            <thead><tr><th>Member</th><th>Type</th><th>Active loans</th><th>Fines</th><th class="right">Actions</th></tr></thead>
+            <thead id="member-head"><tr>
+              <th><button class="th-sort" data-sort="name">Member</button></th>
+              <th><button class="th-sort" data-sort="type">Type</button></th>
+              <th><button class="th-sort" data-sort="loans">Active loans</button></th>
+              <th><button class="th-sort" data-sort="fines">Fines</button></th>
+              <th class="right">Actions</th></tr></thead>
             <tbody id="member-rows"></tbody>
           </table>
         </div>
+        <nav class="pager" id="member-pager" aria-label="Member pages"></nav>
       </section>
 
       <!-- LOANS -->

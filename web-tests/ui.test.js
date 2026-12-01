@@ -379,6 +379,26 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('book details dialog', !$('#modal').hidden && $('#modal-title').textContent === 'Sapiens' && $('#modal-body .details-desc').textContent.includes('short history'));
   $('#modal-form [data-close].btn').click();
 
+  // members table: sort and pages
+  for (let i = 0; i < 12; i++) members.push({ id: 'M-5' + String(i).padStart(2, '0'), name: 'Reader ' + String.fromCharCode(76 - i), email: 'r' + i + '@campus.edu', type: i % 2 ? 'STAFF' : 'STUDENT', active: true, fineBalance: (i / 2).toFixed(2) });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="members"]'));
+  check('members paged at 10', $$('#member-rows tr').length === 10 && $$('#member-pager button[data-page]').length === 4);
+  click($('#member-head [data-sort="fines"]'));
+  const finesShown = () => $$('#member-rows tr').map(r => Number((r.textContent.match(/(\d+\.\d\d) owed/) || [0, 0])[1]));
+  check('sort by fines ascending', $('#member-head [data-sort="fines"]').dataset.dir === 'asc' && finesShown().every((v, i, a) => !i || a[i - 1] <= v));
+  click($('#member-head [data-sort="fines"]'));
+  check('sort by fines descending', $('#member-rows').textContent.indexOf('5.50 owed') < $('#member-rows').textContent.indexOf('5.00 owed')
+    && $('#member-head th:nth-child(4)').getAttribute('aria-sort') === 'descending');
+  click($('#member-pager [data-page="2"]'));
+  check('second page of members', $$('#member-rows tr').length === members.length - 10 && $('#member-rows').textContent.includes('No fines'));
+  click($('#member-head [data-sort="fines"]'));
+  check('third click restores default order', !$('#member-head .th-sort.on') && $('#member-rows tr td').textContent.includes(members[0].name));
+  check('sort remembered', JSON.parse(w.localStorage.getItem(Object.keys(w.localStorage).find(k => k.includes('pref')) || 'x') || '{}').sorts !== undefined);
+  for (let i = members.length - 1; i >= 0; i--) if (members[i].id.startsWith('M-5')) members.splice(i, 1);
+  click($('#undo')); await tick(); await tick();
+  check('pager gone with few members', $('#member-pager').innerHTML === '');
+
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
   click($('#logout')); await tick();

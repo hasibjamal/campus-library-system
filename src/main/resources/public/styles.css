@@ -383,3 +383,11 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .details dd { margin: 0; }
 .details-desc { margin: 0; line-height: 1.55; }
 @media (max-width: 560px) { .details { grid-template-columns: 1fr; } .details-cover { height: 160px; } }
+
+/* sortable table headers */
+.th-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: inherit; font: inherit; border-radius: 6px; }
+.th-sort::after { content: '↕'; opacity: .35; font-size: 11px; }
+.th-sort[data-dir="asc"]::after { content: '↑'; opacity: 1; }
+.th-sort[data-dir="desc"]::after { content: '↓'; opacity: 1; }
+.th-sort.on { color: var(--primary); }
+.th-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

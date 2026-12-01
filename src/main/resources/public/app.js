@@ -542,12 +542,71 @@ $('#open-import').addEventListener('click', () => openModal({
 }));
 
 // ------------------------------------------------------------------ members
+// ------------------------------------------------------------------ table sorting and paging
+const TABLE_PAGE = 10;
+state.tables = { members: { key: '', dir: 1, page: 1 }, loans: { key: '', dir: 1, page: 1 } };
+function pagerHtml(page, pages) {
+  return `<button data-page="${page - 1}" ${page === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>`
+    + Array.from({ length: pages }, (_, i) => `<button data-page="${i + 1}" class="${i + 1 === page ? 'on' : ''}" ${i + 1 === page ? 'aria-current="page"' : ''}>${i + 1}</button>`).join('')
+    + `<button data-page="${page + 1}" ${page === pages ? 'disabled' : ''} aria-label="Next page">›</button>`;
+}
+/** Sorts a copy of the list by the column chosen in the table header (numbers by value, text A–Z). */
+function sortRows(list, table, getters) {
+  const t = state.tables[table];
+  const get = getters[t.key];
+  if (!get) return list;
+  return list.slice().sort((a, b) => {
+    const x = get(a), y = get(b);
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return c * t.dir;
+  });
+}
+/** Returns the rows of the current page and draws the pager under the table. */
+function pageRows(list, table, pagerSel) {
+  const t = state.tables[table];
+  const pages = Math.max(1, Math.ceil(list.length / TABLE_PAGE));
+  t.page = Math.min(Math.max(1, t.page), pages);
+  $(pagerSel).innerHTML = pages > 1 ? pagerHtml(t.page, pages) : '';
+  return list.slice((t.page - 1) * TABLE_PAGE, t.page * TABLE_PAGE);
+}
+function markSorted(headSel, table) {
+  const t = state.tables[table];
+  $$(headSel + ' [data-sort]').forEach(b => {
+    const on = b.dataset.sort === t.key;
+    b.classList.toggle('on', on);
+    b.dataset.dir = on ? (t.dir > 0 ? 'asc' : 'desc') : '';
+    b.closest('th').setAttribute('aria-sort', on ? (t.dir > 0 ? 'ascending' : 'descending') : 'none');
+  });
+}
+/** Header clicks cycle a column: ascending, descending, then back to the default order. */
+function wireTable(table, headSel, pagerSel, render) {
+  $(headSel).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sort]');
+    if (!b) return;
+    const t = state.tables[table];
+    if (t.key !== b.dataset.sort) { t.key = b.dataset.sort; t.dir = 1; } else if (t.dir === 1) { t.dir = -1; } else { t.key = ''; t.dir = 1; }
+    t.page = 1;
+    render();
+    savePrefs();
+  });
+  $(pagerSel).addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-page]');
+    if (!b || b.disabled) return;
+    state.tables[table].page = Number(b.dataset.page);
+    render();
+  });
+}
+
 function renderMembers() {
   const q = $('#member-search').value.trim().toLowerCase();
   const list = state.members.filter(m =>
     (!q || (m.name + ' ' + m.email + ' ' + m.id).toLowerCase().includes(q)) &&
     (!state.memberType || m.type === state.memberType));
-  $('#member-rows').innerHTML = list.length ? list.map(m => {
+  const sorted = sortRows(list, 'members', {
+    name: m => m.name.toLowerCase(), type: m => m.type, loans: m => m.activeLoans, fines: m => Number(m.fineBalance) });
+  markSorted('#member-head', 'members');
+  const rows = pageRows(sorted, 'members', '#member-pager');
+  $('#member-rows').innerHTML = rows.length ? rows.map(m => {
     const owes = Number(m.fineBalance) > 0;
     return `<tr>
       <td><button class="person person-btn" data-details="${esc(m.id)}" title="Show details and loan history"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
@@ -563,9 +622,11 @@ function renderMembers() {
       </div></td></tr>`;
   }).join('') : `<tr><td colspan="5">${emptyState('users', 'No members match.')}</td></tr>`;
 }
-$('#member-search').addEventListener('input', renderMembers);
+$('#member-search').addEventListener('input', () => { state.tables.members.page = 1; renderMembers(); });
+wireTable('members', '#member-head', '#member-pager', renderMembers);
 $$('#member-type button').forEach(b => b.addEventListener('click', () => {
   state.memberType = b.dataset.filter;
+  state.tables.members.page = 1;
   $$('#member-type button').forEach(x => x.classList.toggle('on', x === b));
   renderMembers();
   savePrefs();
@@ -804,7 +865,8 @@ $('#undo').addEventListener('click', () =>
 const PREFS_KEY = 'campus-library-prefs';
 function savePrefs() {
   const prefs = { view: state.view, bookSort: $('#book-sort').value, bookFilter: state.bookFilter,
-    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState };
+    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState,
+    sorts: Object.fromEntries(Object.entries(state.tables).map(([k, t]) => [k, { key: t.key, dir: t.dir }])) };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* storage unavailable */ }
 }
 function restorePrefs() {
@@ -814,6 +876,9 @@ function restorePrefs() {
   state.bookSection = p.bookSection || '';
   state.memberType = p.memberType || '';
   state.loanState = p.loanState || '';
+  Object.entries(p.sorts || {}).forEach(([k, v]) => {
+    if (state.tables[k] && v && typeof v.key === 'string') Object.assign(state.tables[k], { key: v.key, dir: v.dir === -1 ? -1 : 1 });
+  });
   $('#book-sort').value = p.bookSort || '';
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.bookFilter));
   $$('#member-type button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.memberType));
