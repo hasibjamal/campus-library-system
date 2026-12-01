@@ -127,6 +127,7 @@ public class ApiServer {
         });
 
         get("/api/stats", this::stats);
+        get("/api/reports", ctx -> ctx.json(library.report(Integer.parseInt(orDefault(ctx.queryParam("months"), "6")))));
         get("/api/stats/popular", ctx -> {
             int limit = Integer.parseInt(orDefault(ctx.queryParam("limit"), "5"));
             Map<String, Long> times = library.loans().stream()

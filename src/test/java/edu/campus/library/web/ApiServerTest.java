@@ -359,4 +359,26 @@ class ApiServerTest {
         assertTrue(!get("/api/books").has("\"title\":\"X\""), "a refused cover adds nothing");
         assertTrue(get("/api/books/B-1").has("\"description\":\"\""));
     }
+
+    @Test
+    void monthlyReport() throws Exception {
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\"}");
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-2\",\"from\":9,\"to\":12}");
+        post("/api/clock/advance", "{\"days\":20}");
+        post("/api/loans/" + loan + "/return", null);
+
+        Res r = get("/api/reports?months=3");
+        assertEquals(200, r.status());
+        assertTrue(r.has("\"from\":\"2026-07-01\"") && r.has("\"to\":\"2026-09-21\""));
+        assertTrue(r.has("{\"month\":\"2026-09\",\"count\":3}"), r.body());
+        assertTrue(r.has("{\"month\":\"2026-09\",\"amount\":") && !r.has("\"amount\":0.00}]"), "a late return was fined");
+        assertTrue(r.body().indexOf("\"roomId\":\"RM-2\"") < r.body().indexOf("\"roomId\":\"RM-1\""), "RM-2 was booked, so it ranks first");
+        assertTrue(r.has("\"hours\":3") && r.has("{\"memberId\":\"M-1\",\"name\":"));
+        assertTrue(get("/api/reports").has("\"from\":\"2026-04-01\""), "six months by default");
+        assertEquals(400, get("/api/reports?months=0").status());
+        assertEquals(400, get("/api/reports?months=abc").status());
+    }
 }
