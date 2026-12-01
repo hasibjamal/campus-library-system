@@ -46,6 +46,12 @@ public final class Dtos {
     public record LoginInput(String username, String password) {
     }
 
+    public record SignUpInput(String username, String password, String memberId, String email) {
+    }
+
+    public record PasswordInput(String oldPassword, String newPassword) {
+    }
+
     public record ActiveInput(Boolean active) {
     }
 

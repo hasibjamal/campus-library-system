@@ -117,7 +117,7 @@ public final class App {
         }, library::today);
         accounts.ensureLibrarian("librarian", librarianPassword);
         AuthService auth = new AuthService(accounts, java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
-        return new ApiServer(library, storeLabel, auth).start(port);
+        return new ApiServer(library, storeLabel, auth, accounts).start(port);
     }
 
     private static String option(List<String> options, String prefix, String fallback) {

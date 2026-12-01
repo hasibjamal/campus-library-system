@@ -8,6 +8,8 @@ import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
+import edu.campus.library.domain.account.Account;
+import edu.campus.library.service.auth.AccountService;
 import edu.campus.library.service.auth.AuthService;
 import edu.campus.library.service.eligibility.LoanRefusedException;
 import edu.campus.library.web.Dtos.ActiveInput;
@@ -22,7 +24,9 @@ import edu.campus.library.web.Dtos.LoginInput;
 import edu.campus.library.web.Dtos.LoanView;
 import edu.campus.library.web.Dtos.MemberInput;
 import edu.campus.library.web.Dtos.MemberView;
+import edu.campus.library.web.Dtos.PasswordInput;
 import edu.campus.library.web.Dtos.PaymentInput;
+import edu.campus.library.web.Dtos.SignUpInput;
 import edu.campus.library.web.Dtos.ReservationInput;
 import edu.campus.library.web.Dtos.ReservationView;
 import io.javalin.Javalin;
@@ -64,15 +68,22 @@ public class ApiServer {
 
     /** Optional: null means no login is required (tests, console demos). */
     private final AuthService auth;
+    /** Optional: stored accounts for sign-up, password change and staff accounts. */
+    private final AccountService accounts;
 
     public ApiServer(LibraryFacade library, String store) {
-        this(library, store, null);
+        this(library, store, null, null);
     }
 
     public ApiServer(LibraryFacade library, String store, AuthService auth) {
+        this(library, store, auth, null);
+    }
+
+    public ApiServer(LibraryFacade library, String store, AuthService auth, AccountService accounts) {
         this.library = library;
         this.store = store;
         this.auth = auth;
+        this.accounts = accounts;
         this.app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.staticFiles.add("/public", Location.CLASSPATH);
@@ -125,8 +136,40 @@ public class ApiServer {
                 ctx.json(Map.of("loginRequired", false));
                 return;
             }
-            String user = auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
-            ctx.json(Map.of("loginRequired", true, "username", user));
+            AuthService.Principal who = auth.sessionFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            ctx.json(principalView(who));
+        });
+        post("/api/auth/signup", ctx -> {
+            SignUpInput in = body(ctx, SignUpInput.class);
+            Account a = accountsOrFail().signUpMember(required(in.username(), "username"), required(in.password(), "password"),
+                    required(in.memberId(), "memberId"), required(in.email(), "email"));
+            ctx.status(201).json(accountView(a));
+        });
+        post("/api/auth/password", ctx -> {
+            AuthService.Principal who = auth == null ? null : auth.sessionFor(token(ctx)).orElse(null);
+            if (who == null) {
+                throw new NotLoggedInException();
+            }
+            PasswordInput in = body(ctx, PasswordInput.class);
+            accountsOrFail().changePassword(who.username(), in.oldPassword(), required(in.newPassword(), "newPassword"));
+            auth.logoutEverywhere(who.username());
+            String token = auth.login(who.username(), in.newPassword()).orElseThrow();
+            ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age="
+                    + auth.sessionLifetimeSeconds());
+            ctx.json(Map.of("changed", true, "token", token));
+        });
+
+        // staff accounts (librarians only, see protect())
+        get("/api/accounts", ctx -> ctx.json(accountsOrFail().all().stream().map(ApiServer::accountView).toList()));
+        post("/api/accounts", ctx -> {
+            LoginInput in = body(ctx, LoginInput.class);
+            Account a = accountsOrFail().createLibrarian(required(in.username(), "username"), required(in.password(), "password"));
+            ctx.status(201).json(accountView(a));
+        });
+        delete("/api/accounts/{username}", ctx -> {
+            accountsOrFail().remove(ctx.pathParam("username"));
+            auth.logoutEverywhere(ctx.pathParam("username"));
+            ctx.status(204);
         });
 
         get("/api/stats", this::stats);
@@ -294,8 +337,37 @@ public class ApiServer {
                     || ctx.path().equals("/api/openapi.json")) {
                 return;
             }
-            auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            AuthService.Principal who = auth.sessionFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            ctx.attribute("who", who);
+            if (!who.isLibrarian() && !ctx.path().startsWith("/api/me")) {
+                throw new SecurityException("This part of the library is for librarians");
+            }
         });
+    }
+
+    private AccountService accountsOrFail() {
+        if (accounts == null) {
+            throw new IllegalStateException("Accounts are switched off on this server (started with --no-login)");
+        }
+        return accounts;
+    }
+
+    private static Map<String, Object> accountView(Account a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("username", a.username());
+        m.put("role", a.role().name());
+        m.put("memberId", a.memberId());
+        m.put("createdOn", a.createdOn().toString());
+        return m;
+    }
+
+    private static Map<String, Object> principalView(AuthService.Principal who) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("loginRequired", true);
+        m.put("username", who.username());
+        m.put("role", who.role().name());
+        m.put("memberId", who.memberId());
+        return m;
     }
 
     private void login(Context ctx) {
@@ -308,7 +380,9 @@ public class ApiServer {
                 .orElseThrow(() -> new NotLoggedInException("Wrong username or password"));
         ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age="
                 + auth.sessionLifetimeSeconds());
-        ctx.json(Map.of("username", in.username().trim().toLowerCase(Locale.ROOT), "token", token));
+        Map<String, Object> out = principalView(auth.sessionFor(token).orElseThrow());
+        out.put("token", token);
+        ctx.json(out);
     }
 
     /** The session token from the cookie, or from an "Authorization: Bearer ..." header for API clients. */

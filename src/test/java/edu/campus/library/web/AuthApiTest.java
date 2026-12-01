@@ -91,4 +91,58 @@ class AuthApiTest {
         assertEquals(200, call("GET", "/api/books", null, token, null).statusCode());
         assertEquals(201, call("POST", "/api/members", "{\"name\":\"New Reader\",\"email\":\"n@campus.edu\",\"type\":\"STUDENT\"}", token, null).statusCode());
     }
+
+    private String loginAs(String user, String password) throws Exception {
+        HttpResponse<String> r = call("POST", "/api/auth/login", "{\"username\":\"" + user + "\",\"password\":\"" + password + "\"}", null, null);
+        assertEquals(200, r.statusCode(), r.body());
+        return r.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+    }
+
+    @Test
+    void memberSignsUpAndIsKeptOutOfLibrarianPages() throws Exception {
+        HttpResponse<String> wrong = call("POST", "/api/auth/signup",
+                "{\"username\":\"aigerim\",\"password\":\"reading-rocks\",\"memberId\":\"M-1\",\"email\":\"someone@else.edu\"}", null, null);
+        assertEquals(400, wrong.statusCode());
+        HttpResponse<String> ok = call("POST", "/api/auth/signup",
+                "{\"username\":\"aigerim\",\"password\":\"reading-rocks\",\"memberId\":\"M-1\",\"email\":\"aigerim@campus.edu\"}", null, null);
+        assertEquals(201, ok.statusCode(), ok.body());
+        assertTrue(ok.body().contains("\"role\":\"MEMBER\"") && !ok.body().contains("pbkdf2"), "the hash never leaves the server");
+        assertEquals(409, call("POST", "/api/auth/signup",
+                "{\"username\":\"aigerim2\",\"password\":\"reading-rocks\",\"memberId\":\"M-1\",\"email\":\"aigerim@campus.edu\"}", null, null).statusCode());
+
+        String member = loginAs("aigerim", "reading-rocks");
+        assertTrue(call("GET", "/api/auth/me", null, member, null).body().contains("\"memberId\":\"M-1\""));
+        assertEquals(403, call("GET", "/api/books", null, member, null).statusCode());
+        assertEquals(403, call("GET", "/api/accounts", null, member, null).statusCode());
+        assertEquals(403, call("POST", "/api/clock/advance", "{\"days\":30}", member, null).statusCode());
+    }
+
+    @Test
+    void passwordChangeKeepsYouSignedInButEndsOtherSessions() throws Exception {
+        String first = login();
+        String second = login();
+        assertEquals(400, call("POST", "/api/auth/password", "{\"oldPassword\":\"nope\",\"newPassword\":\"brand-new-pass\"}", first, null).statusCode());
+        HttpResponse<String> changed = call("POST", "/api/auth/password",
+                "{\"oldPassword\":\"secret-pass\",\"newPassword\":\"brand-new-pass\"}", first, null);
+        assertEquals(200, changed.statusCode(), changed.body());
+        String fresh = changed.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        assertEquals(200, call("GET", "/api/books", null, fresh, null).statusCode());
+        assertEquals(401, call("GET", "/api/books", null, second, null).statusCode(), "old sessions end");
+        assertEquals(401, call("POST", "/api/auth/login", "{\"username\":\"librarian\",\"password\":\"secret-pass\"}", null, null).statusCode());
+        assertEquals(401, call("POST", "/api/auth/password", "{\"oldPassword\":\"a\",\"newPassword\":\"bbbbbbbbbb\"}", null, null).statusCode());
+    }
+
+    @Test
+    void librariansManageStaffAccounts() throws Exception {
+        String token = login();
+        HttpResponse<String> created = call("POST", "/api/accounts", "{\"username\":\"dana\",\"password\":\"desk-shift-2\"}", token, null);
+        assertEquals(201, created.statusCode(), created.body());
+        assertTrue(call("GET", "/api/accounts", null, token, null).body().contains("\"username\":\"dana\""));
+        String dana = loginAs("dana", "desk-shift-2");
+        assertEquals(200, call("GET", "/api/books", null, dana, null).statusCode());
+        assertEquals(204, call("DELETE", "/api/accounts/dana", null, token, null).statusCode());
+        assertEquals(401, call("GET", "/api/books", null, dana, null).statusCode(), "a removed account is signed out");
+        assertEquals(409, call("DELETE", "/api/accounts/librarian", null, token, null).statusCode(), "the last librarian stays");
+        assertEquals(404, call("DELETE", "/api/accounts/ghost", null, token, null).statusCode());
+    }
 }
