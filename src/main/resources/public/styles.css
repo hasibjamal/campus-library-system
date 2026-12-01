@@ -456,3 +456,12 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .week-slot .sub { display: block; color: var(--muted); }
 .week-free { padding: 4px 2px; }
 @media (max-width: 900px) { .week { grid-template-columns: minmax(0, 1fr); } .week-day { min-height: 0; } }
+
+/* settings */
+.settings { display: grid; gap: 16px; max-width: 880px; }
+.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.settings fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px 14px; margin: 0; display: grid; gap: 4px; }
+.settings legend { font-weight: 700; padding: 0 6px; }
+.settings-limit { max-width: 420px; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 700px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -29,6 +29,9 @@ const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) ||
 const calls = [];
 let m0;
 const notices = [];
+const defaultSettings = { student: { loanDays: 14, maxLoans: 3, finePerDay: '0.50', graceDays: 0, fineCap: '20.00' },
+  staff: { loanDays: 28, maxLoans: 10, finePerDay: '0.25', graceDays: 2, fineCap: '10.00' }, fineLimit: '5.00' };
+let settings = JSON.parse(JSON.stringify(defaultSettings));
 const accounts = [{ username: 'librarian', role: 'LIBRARIAN', memberId: null, createdOn: '2026-08-01' },
   { username: 'aigerim', role: 'MEMBER', memberId: 'M-1', createdOn: '2026-08-20' }];
 const rangeCalls = [];
@@ -79,6 +82,12 @@ function handle(method, path, body) {
       busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
       topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
   }
+  if (p === '/api/settings' && method === 'GET') return json(200, settings);
+  if (p === '/api/settings' && method === 'PUT') {
+    if (body.student.loanDays < 1) return json(400, { error: 'Loan days must be between 1 and 365' });
+    settings = { ...body, fineLimit: Number(body.fineLimit).toFixed(2) }; return json(200, settings);
+  }
+  if (p === '/api/settings/reset') { settings = JSON.parse(JSON.stringify(defaultSettings)); return json(200, settings); }
   if (p === '/api/notices') return json(200, notices.slice().reverse());
   if (p === '/api/accounts' && method === 'GET') return json(200, accounts);
   if (p === '/api/accounts' && method === 'POST') {
@@ -493,6 +502,18 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   $('#notice-search').value = 'nur'; $('#notice-search').dispatchEvent(new w.Event('input'));
   check('notices search', $$('#notice-list li').length === 1 && $('#notice-list').textContent.includes('Nur Alieva'));
   $('#notice-search').value = ''; $('#notice-search').dispatchEvent(new w.Event('input'));
+
+  // settings
+  click($('#nav [data-view="settings"]')); await tick(); await tick();
+  check('settings form filled', $('#set-student-loanDays').value === '14' && $('#set-staff-maxLoans').value === '10' && $('#set-fineLimit').value === '5.00');
+  $('#set-student-loanDays').value = '0';
+  $('#settings-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('settings error shown', !$('#settings-error').hidden && $('#settings-error').textContent.includes('between 1 and 365'));
+  $('#set-student-loanDays').value = '21';
+  $('#settings-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('settings saved', settings.student.loanDays === 21 && lastToast().includes('rules saved') && $('#settings-error').hidden);
+  click($('#settings-reset')); submitModal(); await tick(); await tick();
+  check('settings reset', $('#set-student-loanDays').value === '14' && settings.student.loanDays === 14);
 
   // staff accounts
   click($('#nav [data-view="accounts"]')); await tick(); await tick();

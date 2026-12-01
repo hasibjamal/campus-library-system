@@ -35,6 +35,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
@@ -209,6 +210,7 @@ const TITLES = {
   reports: ['Reports', 'Lending, fines and room use month by month'],
   accounts: ['Accounts', 'Who can sign in to the website'],
   notices: ['Notices', 'Every message sent to members, newest first'],
+  settings: ['Settings', 'Lending rules and backups'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -224,6 +226,7 @@ function setView(name) {
   $('#page-sub').textContent = s;
   if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
   if (name === 'accounts' && state.today) loadAccounts();
+  if (name === 'settings' && state.today) loadSettings().catch(ex => toast(ex.message, true));
   if (name === 'notices' && state.today) loadNotices().catch(ex => toast(ex.message, true));
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
@@ -288,6 +291,46 @@ async function refresh() {
   if (state.view === 'accounts') await loadAccounts();
   if (state.view === 'notices') await loadNotices();
 }
+
+// ------------------------------------------------------------------ settings
+const RULE_FIELDS = [
+  ['loanDays', 'Loan length (days)', 1, 365, 1], ['maxLoans', 'Books at the same time', 1, 50, 1],
+  ['finePerDay', 'Fine per late day', 0, 100, 0.01], ['graceDays', 'Free late days', 0, 60, 1],
+  ['fineCap', 'Highest fine per book', 0, 1000, 0.01],
+];
+function fillSettings(s) {
+  ['student', 'staff'].forEach(who => {
+    $('#rules-' + who).innerHTML = `<legend>${who === 'student' ? 'Students' : 'Staff'}</legend>` + RULE_FIELDS.map(([k, label, min, max, step]) =>
+      `<div class="field"><label for="set-${who}-${k}">${label}</label>
+        <input id="set-${who}-${k}" name="${who}.${k}" type="number" min="${min}" max="${max}" step="${step}" value="${esc(s[who][k])}" required></div>`).join('');
+  });
+  $('#set-fineLimit').value = s.fineLimit;
+  $('#settings-error').hidden = true;
+}
+async function loadSettings() {
+  fillSettings(await api('GET', '/api/settings'));
+}
+$('#settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { student: {}, staff: {}, fineLimit: Number($('#set-fineLimit').value) };
+  for (const who of ['student', 'staff']) {
+    for (const [k] of RULE_FIELDS) {
+      const v = $(`#set-${who}-${k}`).value;
+      if (v === '') { $('#settings-error').textContent = 'Please fill in every field.'; $('#settings-error').hidden = false; return; }
+      body[who][k] = Number(v);
+    }
+  }
+  try {
+    fillSettings(await api('PUT', '/api/settings', body));
+    toast('Lending rules saved');
+  } catch (ex) {
+    $('#settings-error').textContent = ex.message;
+    $('#settings-error').hidden = false;
+  }
+});
+$('#settings-reset').addEventListener('click', () => confirmDialog('Back to the default rules?',
+  'Students 14 days and 3 books, staff 28 days and 10 books, fines 0.50 and 0.25 per day, borrowing stops above 5.00.', 'Reset',
+  async () => { fillSettings(await api('POST', '/api/settings/reset')); return 'Default rules restored'; }));
 
 // ------------------------------------------------------------------ notices
 state.noticeChannel = '';

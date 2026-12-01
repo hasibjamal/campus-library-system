@@ -62,6 +62,7 @@
       <button data-view="notices"><span data-icon="bell"></span>Notices</button>
       <button data-view="reports"><span data-icon="chart"></span>Reports</button>
       <button data-view="accounts"><span data-icon="lock"></span>Accounts</button>
+      <button data-view="settings"><span data-icon="sliders"></span>Settings</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
       <a class="nav-link" href="/api-docs.html" target="_blank" rel="noopener"><span data-icon="code"></span>API reference</a>
     </nav>
@@ -241,6 +242,24 @@
           <span class="muted small" id="notice-count"></span>
         </div>
         <div class="card"><ul class="notices" id="notice-list"></ul></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <form class="card settings" id="settings-form" novalidate>
+          <div class="card-head"><h2>Lending rules</h2><span class="muted small">Changes apply to the next loan, renewal and return</span></div>
+          <div class="settings-grid">
+            <fieldset id="rules-student"><legend>Students</legend></fieldset>
+            <fieldset id="rules-staff"><legend>Staff</legend></fieldset>
+          </div>
+          <div class="field settings-limit"><label for="set-fineLimit">Unpaid fines that stop borrowing (more than)</label>
+            <input id="set-fineLimit" name="fineLimit" type="number" min="0" max="1000" step="0.01" required></div>
+          <div class="form-error" id="settings-error" hidden></div>
+          <div class="settings-actions">
+            <button type="button" class="btn" id="settings-reset"><span data-icon="undo"></span>Back to defaults</button>
+            <button type="submit" class="btn primary">Save rules</button>
+          </div>
+        </form>
       </section>
 
       <!-- ACCOUNTS -->
