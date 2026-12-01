@@ -298,6 +298,11 @@ function renderBooks() {
   };
   const sorter = sorters[$('#book-sort').value];
   if (sorter) list.sort(sorter);
+  const filtered = q || section || state.bookFilter;
+  $('#book-count').textContent = filtered
+    ? `Showing ${list.length} of ${state.books.length} books`
+    : `${state.books.length} books`;
+  $('#clear-book-filters').hidden = !filtered;
   $('#book-grid').innerHTML = list.length ? list.map(b => `
     <article class="book">
       <div class="cover" style="background:${gradient(b.title)}">
@@ -319,6 +324,14 @@ function renderBooks() {
 $('#book-search').addEventListener('input', renderBooks);
 $('#book-section').addEventListener('change', renderBooks);
 $('#book-sort').addEventListener('change', renderBooks);
+$('#clear-book-filters').addEventListener('click', () => {
+  $('#book-search').value = '';
+  $('#global-search').value = '';
+  $('#book-section').value = '';
+  state.bookFilter = '';
+  $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === ''));
+  renderBooks();
+});
 $$('#book-availability button').forEach(b => b.addEventListener('click', () => {
   state.bookFilter = b.dataset.filter;
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x === b));
