@@ -14,6 +14,16 @@ Members can also **book study rooms** (08:00–22:00, max 3 hours, no double boo
 
 ## Website
 
+| Dashboard | Catalogue |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Catalogue](docs/screenshots/catalogue.png) |
+| **Loans** | **Study rooms** |
+| ![Loans](docs/screenshots/loans.png) | ![Study rooms](docs/screenshots/rooms.png) |
+| **Member details** | **Dark mode** |
+| ![Member details](docs/screenshots/member-details.png) | ![Dark mode](docs/screenshots/dashboard-dark.png) |
+
+<img src="docs/screenshots/mobile.png" alt="Phone layout" width="260" align="right">
+
 A web version of the system: **frontend** (HTML/CSS/JavaScript in `src/main/resources/public`), **backend** (Javalin REST API in `web/ApiServer`), **database** (SQLite file `data/library.db`), full **CRUD** for books and members, plus loans and room bookings.
 
 ```bash
