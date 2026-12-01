@@ -163,6 +163,8 @@ const TITLES = {
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
+  state.view = name;
+  savePrefs();
   $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   const [t, s] = TITLES[name];
@@ -285,7 +287,7 @@ state.bookPage = 1;
 const resetPage = () => { state.bookPage = 1; };
 function renderBooks() {
   const q = $('#book-search').value.trim().toLowerCase();
-  const section = $('#book-section').value;
+  const section = state.bookSection || '';
   const sections = [...new Set(state.books.map(b => b.section.split('/')[0]).filter(Boolean))].sort();
   const sel = $('#book-section');
   sel.innerHTML = '<option value="">All sections</option>' + sections.map(s => `<option ${s === section ? 'selected' : ''}>${esc(s)}</option>`).join('');
@@ -333,8 +335,8 @@ function renderBooks() {
     </article>`).join('') : emptyState('book', 'No books match your filters.');
 }
 $('#book-search').addEventListener('input', () => { resetPage(); renderBooks(); });
-$('#book-section').addEventListener('change', () => { resetPage(); renderBooks(); });
-$('#book-sort').addEventListener('change', () => { resetPage(); renderBooks(); });
+$('#book-section').addEventListener('change', (e) => { state.bookSection = e.target.value; resetPage(); renderBooks(); savePrefs(); });
+$('#book-sort').addEventListener('change', () => { resetPage(); renderBooks(); savePrefs(); });
 $('#book-pager').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-page]');
   if (!b || b.disabled) return;
@@ -346,6 +348,7 @@ $('#clear-book-filters').addEventListener('click', () => {
   $('#book-search').value = '';
   $('#global-search').value = '';
   $('#book-section').value = '';
+  state.bookSection = '';
   state.bookFilter = '';
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === ''));
   renderBooks();
@@ -355,6 +358,7 @@ $$('#book-availability button').forEach(b => b.addEventListener('click', () => {
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x === b));
   resetPage();
   renderBooks();
+  savePrefs();
 }));
 $('#book-grid').addEventListener('click', (e) => {
   const t = e.target.closest('button');
@@ -427,6 +431,7 @@ $$('#member-type button').forEach(b => b.addEventListener('click', () => {
   state.memberType = b.dataset.filter;
   $$('#member-type button').forEach(x => x.classList.toggle('on', x === b));
   renderMembers();
+  savePrefs();
 }));
 function openMemberForm(member) {
   openModal({
@@ -500,6 +505,7 @@ $('#loan-state').addEventListener('click', (e) => {
   if (!b) return;
   state.loanState = b.dataset.filter;
   renderLoans();
+  savePrefs();
 });
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-loan]');
@@ -596,6 +602,27 @@ $('#open-book-room').addEventListener('click', openBookRoom);
 $('#undo').addEventListener('click', () =>
   act(() => api('POST', '/api/undo'), r => r.undone ? 'Undone: ' + r.undone : 'Nothing to undo'));
 
+// ------------------------------------------------------------------ remembered filters
+const PREFS_KEY = 'campus-library-prefs';
+function savePrefs() {
+  const prefs = { view: state.view, bookSort: $('#book-sort').value, bookFilter: state.bookFilter,
+    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* storage unavailable */ }
+}
+function restorePrefs() {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (e) { p = {}; }
+  state.bookFilter = p.bookFilter || '';
+  state.bookSection = p.bookSection || '';
+  state.memberType = p.memberType || '';
+  state.loanState = p.loanState || '';
+  $('#book-sort').value = p.bookSort || '';
+  $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.bookFilter));
+  $$('#member-type button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.memberType));
+  setView(TITLES[p.view] ? p.view : 'dashboard');
+}
+
 // ------------------------------------------------------------------ start
+restorePrefs();
 paintIcons();
 refresh().catch(e => toast('Cannot reach the server: ' + e.message, true));
