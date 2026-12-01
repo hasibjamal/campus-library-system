@@ -423,6 +423,7 @@ function renderMembers() {
       <td>${owes ? `<span class="badge bad">${esc(m.fineBalance)} owed</span>` : '<span class="badge ok">No fines</span>'}</td>
       <td><div class="actions">
         ${owes ? `<button class="btn small" data-pay="${esc(m.id)}">${icon('coin')}Pay</button>` : ''}
+        <button class="btn small" data-toggle-active="${esc(m.id)}" title="${m.active ? 'Block borrowing and room booking' : 'Allow borrowing again'}">${icon(m.active ? 'lock' : 'check')}${m.active ? 'Deactivate' : 'Activate'}</button>
         <button class="btn small" data-edit-member="${esc(m.id)}">${icon('edit')}Edit</button>
         <button class="btn small danger" data-delete-member="${esc(m.id)}">${icon('trash')}</button>
       </div></td></tr>`;
@@ -459,6 +460,11 @@ $('#member-rows').addEventListener('click', (e) => {
   if (!t) return;
   const find = (id) => state.members.find(m => m.id === id);
   if (t.dataset.details) showMemberDetails(find(t.dataset.details));
+  if (t.dataset.toggleActive) {
+    const m = find(t.dataset.toggleActive);
+    act(() => api('PUT', `/api/members/${m.id}/active`, { active: !m.active }),
+      r => r.active ? `${r.name} can borrow again` : `${r.name} is deactivated — no new loans or room bookings`);
+  }
   if (t.dataset.editMember) openMemberForm(find(t.dataset.editMember));
   if (t.dataset.deleteMember) {
     const m = find(t.dataset.deleteMember);
