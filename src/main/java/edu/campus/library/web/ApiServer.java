@@ -8,6 +8,7 @@ import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
+import edu.campus.library.service.auth.AuthService;
 import edu.campus.library.service.eligibility.LoanRefusedException;
 import edu.campus.library.web.Dtos.ActiveInput;
 import edu.campus.library.web.Dtos.AdvanceInput;
@@ -15,6 +16,7 @@ import edu.campus.library.web.Dtos.BookInput;
 import edu.campus.library.web.Dtos.BookView;
 import edu.campus.library.web.Dtos.ErrorView;
 import edu.campus.library.web.Dtos.LoanInput;
+import edu.campus.library.web.Dtos.LoginInput;
 import edu.campus.library.web.Dtos.LoanView;
 import edu.campus.library.web.Dtos.MemberInput;
 import edu.campus.library.web.Dtos.MemberView;
@@ -54,9 +56,19 @@ public class ApiServer {
     private final ReentrantLock lock = new ReentrantLock();
     private final java.time.Instant startedAt = java.time.Instant.now();
 
+    static final String SESSION_COOKIE = "LIBSESSION";
+
+    /** Optional: null means no login is required (tests, console demos). */
+    private final AuthService auth;
+
     public ApiServer(LibraryFacade library, String store) {
+        this(library, store, null);
+    }
+
+    public ApiServer(LibraryFacade library, String store, AuthService auth) {
         this.library = library;
         this.store = store;
+        this.auth = auth;
         this.app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.staticFiles.add("/public", Location.CLASSPATH);
@@ -90,6 +102,24 @@ public class ApiServer {
             h.put("startedAt", startedAt.toString());
             h.put("uptimeSeconds", java.time.Duration.between(startedAt, java.time.Instant.now()).toSeconds());
             ctx.json(h);
+        });
+
+        // login
+        post("/api/auth/login", this::login);
+        post("/api/auth/logout", ctx -> {
+            if (auth != null) {
+                auth.logout(token(ctx));
+            }
+            ctx.header("Set-Cookie", SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+            ctx.status(204);
+        });
+        get("/api/auth/me", ctx -> {
+            if (auth == null) {
+                ctx.json(Map.of("loginRequired", false));
+                return;
+            }
+            String user = auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            ctx.json(Map.of("loginRequired", true, "username", user));
         });
 
         get("/api/stats", this::stats);
@@ -231,6 +261,41 @@ public class ApiServer {
             library.advanceDays(required(in.days(), "days"));
             ctx.json(Map.of("today", library.today().toString()));
         });
+    }
+
+    private void login(Context ctx) {
+        if (auth == null) {
+            ctx.json(Map.of("loginRequired", false));
+            return;
+        }
+        LoginInput in = body(ctx, LoginInput.class);
+        String token = auth.login(in.username(), in.password())
+                .orElseThrow(() -> new NotLoggedInException("Wrong username or password"));
+        ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age="
+                + auth.sessionLifetimeSeconds());
+        ctx.json(Map.of("username", in.username().trim().toLowerCase(Locale.ROOT), "token", token));
+    }
+
+    /** The session token from the cookie, or from an "Authorization: Bearer ..." header for API clients. */
+    private static String token(Context ctx) {
+        String header = ctx.header("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            return header.substring(7).trim();
+        }
+        return ctx.cookie(SESSION_COOKIE);
+    }
+
+    /** Thrown when a request needs a logged-in librarian; answered with 401. */
+    static final class NotLoggedInException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        NotLoggedInException() {
+            this("Please log in");
+        }
+
+        NotLoggedInException(String message) {
+            super(message);
+        }
     }
 
     /** Numbers for the dashboard. */
@@ -397,6 +462,7 @@ public class ApiServer {
     private void errors() {
         app.exception(NoSuchElementException.class, (e, ctx) -> error(ctx, 404, e.getMessage()));
         app.exception(SecurityException.class, (e, ctx) -> error(ctx, 403, e.getMessage()));
+        app.exception(NotLoggedInException.class, (e, ctx) -> error(ctx, 401, e.getMessage()));
         app.exception(LoanRefusedException.class, (e, ctx) -> error(ctx, 409, e.getMessage()));
         app.exception(IllegalStateException.class, (e, ctx) -> error(ctx, 409, e.getMessage()));
         app.exception(IllegalArgumentException.class, (e, ctx) -> error(ctx, 400, e.getMessage()));

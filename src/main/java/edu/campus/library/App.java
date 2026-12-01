@@ -40,6 +40,8 @@ import edu.campus.library.service.importing.CsvBookImporter;
 import edu.campus.library.service.importing.TsvBookImporter;
 import edu.campus.library.ui.ConsoleMenu;
 import edu.campus.library.web.ApiServer;
+import edu.campus.library.service.auth.AuthService;
+import edu.campus.library.service.auth.PasswordHasher;
 
 import java.io.PrintStream;
 import java.math.BigDecimal;
@@ -82,10 +84,18 @@ public final class App {
         new ConsoleMenu(library, System.in, System.out).run();
     }
 
-    /** Wires the system and starts the website and REST API. Port 0 picks a free port (tests). */
+    /** Wires the system and starts the website and REST API without login. Port 0 picks a free port (tests). */
     public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
                                      PrintStream out, String storeLabel) {
         return new ApiServer(build(factory, startDate, out), storeLabel).start(port);
+    }
+
+    /** Same, with librarian login: the account "librarian" with the given password. */
+    public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
+                                     PrintStream out, String storeLabel, String librarianPassword) {
+        AuthService auth = new AuthService(Map.of("librarian", PasswordHasher.hash(librarianPassword)),
+                java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
+        return new ApiServer(build(factory, startDate, out), storeLabel, auth).start(port);
     }
 
     private static String option(List<String> options, String prefix, String fallback) {
