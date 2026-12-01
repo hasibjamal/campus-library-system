@@ -35,6 +35,15 @@ jobs:
           path: |
             target/campus-library.jar
             target/lib/
+      - name: Docker image builds and serves the website
+        run: |
+          docker build -t campus-library .
+          docker run -d --name lib -p 7070:7070 campus-library
+          for i in $(seq 1 30); do curl -fs http://localhost:7070/api/health && break; sleep 1; done
+          curl -fs http://localhost:7070/api/health | grep '"status":"ok"'
+          curl -fs http://localhost:7070/ | grep -q '<title>Campus Library</title>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:7070/api/books)" = 401
+          docker rm -f lib
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
