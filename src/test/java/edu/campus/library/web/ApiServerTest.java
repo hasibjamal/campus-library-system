@@ -225,4 +225,15 @@ class ApiServerTest {
         assertTrue(get("/api/books?available=false").has("\"id\":\"B-1\""));
         assertEquals(400, get("/api/books?sort=colour").status());
     }
+
+    @Test
+    void memberLoanHistory() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\",\"reserveOnly\":true}");
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-5\"}");
+        Res history = get("/api/members/M-2/loans");
+        assertEquals(200, history.status());
+        assertTrue(history.has("\"bookId\":\"B-1\"") && history.has("\"bookId\":\"B-4\"") && !history.has("B-5"));
+        assertEquals(404, get("/api/members/M-404/loans").status());
+    }
 }

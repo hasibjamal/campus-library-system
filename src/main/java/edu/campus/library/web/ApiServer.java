@@ -97,6 +97,14 @@ public class ApiServer {
         // members (CRUD)
         get("/api/members", ctx -> ctx.json(library.members().stream().map(this::memberView).toList()));
         get("/api/members/{id}", ctx -> ctx.json(memberView(library.member(ctx.pathParam("id")))));
+        get("/api/members/{id}/loans", ctx -> {
+            String id = library.member(ctx.pathParam("id")).id();
+            ctx.json(library.loans().stream()
+                    .filter(l -> l.memberId().equals(id))
+                    .sorted(Comparator.comparing(Loan::createdOn).reversed())
+                    .map(this::loanView)
+                    .toList());
+        });
         post("/api/members", this::createMember);
         put("/api/members/{id}", ctx -> {
             MemberInput in = body(ctx, MemberInput.class);
