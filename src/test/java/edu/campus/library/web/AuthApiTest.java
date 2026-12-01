@@ -74,4 +74,20 @@ class AuthApiTest {
         assertEquals(204, call("POST", "/api/auth/logout", null, token, null).statusCode());
         assertEquals(401, call("GET", "/api/auth/me", null, token, null).statusCode());
     }
+
+    @Test
+    void apiNeedsLoginButHealthAndPagesStayOpen() throws Exception {
+        HttpResponse<String> blocked = call("GET", "/api/books", null, null, null);
+        assertEquals(401, blocked.statusCode());
+        assertTrue(blocked.body().contains("Please log in"));
+        assertEquals(401, call("POST", "/api/members", "{\"name\":\"X\",\"email\":\"x@y\",\"type\":\"STUDENT\"}", null, null).statusCode());
+        assertEquals(401, call("GET", "/api/books", null, "forged-token", null).statusCode());
+
+        assertEquals(200, call("GET", "/api/health", null, null, null).statusCode());
+        assertEquals(200, call("GET", "/", null, null, null).statusCode());
+
+        String token = login();
+        assertEquals(200, call("GET", "/api/books", null, token, null).statusCode());
+        assertEquals(201, call("POST", "/api/members", "{\"name\":\"New Reader\",\"email\":\"n@campus.edu\",\"type\":\"STUDENT\"}", token, null).statusCode());
+    }
 }

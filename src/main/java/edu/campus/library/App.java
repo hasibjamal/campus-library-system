@@ -76,7 +76,15 @@ public final class App {
         System.out.println("Store: " + store);
         if (web) {
             int port = Integer.parseInt(option(options, "--port=", "7070"));
-            ApiServer server = startWeb(factory, LocalDate.now(), port, System.out, store);
+            ApiServer server;
+            if (options.contains("--no-login")) {
+                server = startWeb(factory, LocalDate.now(), port, System.out, store);
+                System.out.println("Login is switched off (--no-login).");
+            } else {
+                String password = System.getenv().getOrDefault("LIBRARY_PASSWORD", "library123");
+                server = startWeb(factory, LocalDate.now(), port, System.out, store, password);
+                System.out.println("Log in as: librarian  (password from LIBRARY_PASSWORD, default library123)");
+            }
             System.out.println("Website running: http://localhost:" + server.port() + "  (Ctrl+C to stop)");
             return;
         }

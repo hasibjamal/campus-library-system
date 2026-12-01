@@ -73,6 +73,7 @@ public class ApiServer {
             config.showJavalinBanner = false;
             config.staticFiles.add("/public", Location.CLASSPATH);
         });
+        protect();
         routes();
         errors();
     }
@@ -260,6 +261,16 @@ public class ApiServer {
             AdvanceInput in = body(ctx, AdvanceInput.class);
             library.advanceDays(required(in.days(), "days"));
             ctx.json(Map.of("today", library.today().toString()));
+        });
+    }
+
+    /** With login switched on, every API call except login and health needs a valid session. */
+    private void protect() {
+        app.before("/api/*", ctx -> {
+            if (auth == null || ctx.path().startsWith("/api/auth/") || ctx.path().equals("/api/health")) {
+                return;
+            }
+            auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
         });
     }
 
