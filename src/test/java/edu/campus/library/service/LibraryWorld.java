@@ -14,6 +14,8 @@ import edu.campus.library.service.eligibility.BookAvailableCheck;
 import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
+import edu.campus.library.service.eligibility.HoldCheck;
+import edu.campus.library.domain.hold.Hold;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -35,11 +37,14 @@ class LibraryWorld {
     final MemberService members;
     final CatalogService catalog;
     final LoanService loans;
+    final Repository<Hold> holdRepo;
+    final HoldService holds;
 
     LibraryWorld(RepositoryFactory factory) {
         memberRepo = factory.members();
         loanRepo = factory.loans();
         catalogRepo = factory.catalog();
+        holdRepo = factory.holds();
         IdGenerator ids = new IdGenerator(1000);
         if (memberRepo.findAll().isEmpty()) {
             memberRepo.save(student("M-1"));
@@ -55,12 +60,15 @@ class LibraryWorld {
         EligibilityCheck chain = new ActiveMemberCheck();
         chain.then(new UnpaidFinesCheck(new BigDecimal("5.00")))
              .then(new LoanLimitCheck())
-             .then(new BookAvailableCheck());
+             .then(new BookAvailableCheck())
+             .then(new HoldCheck(holdRepo));
         FinePolicy fines = new FinePolicy(Map.of(
                 MemberType.STUDENT, DailyCappedFine.student(),
                 MemberType.STAFF, DailyCappedFine.staff()));
         members = new MemberService(memberRepo, ids);
         catalog = new CatalogService(catalogRepo, ids);
         loans = new LoanService(loanRepo, members, catalog, chain, fines, events, date, ids);
+        holds = new HoldService(holdRepo, loans, members, catalog, List.of(channel), date, ids);
+        events.subscribe(holds);
     }
 }

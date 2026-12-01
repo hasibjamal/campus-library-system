@@ -11,6 +11,9 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 public class CatalogService {
+    static final int MAX_DESCRIPTION = 1000;
+    static final int MAX_COVER_URL = 500;
+
     private final CatalogRepository repository;
     private final IdGenerator ids;
 
@@ -65,11 +68,48 @@ public class CatalogService {
 
     public Book updateBook(String bookId, String title, String author, int year) {
         Book current = getBook(bookId);
-        Book updated = new Book(current.id(), required(title, "Title"), required(author, "Author"), year);
+        Book updated = new Book(current.id(), required(title, "Title"), required(author, "Author"), year,
+                current.description(), current.coverUrl());
         Section root = root();
         root.replaceBook(updated);
         repository.saveRoot(root);
         return updated;
+    }
+
+    /** Sets the blurb and cover picture of a book. Blank values clear them. */
+    public Book setDetails(String bookId, String description, String coverUrl) {
+        Book updated = getBook(bookId).withDetails(cleanDescription(description), cleanCover(coverUrl));
+        Section root = root();
+        root.replaceBook(updated);
+        repository.saveRoot(root);
+        return updated;
+    }
+
+    /** Adds a book together with its blurb and cover; both are checked before anything is saved. */
+    public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl) {
+        String text = cleanDescription(description);
+        String cover = cleanCover(coverUrl);
+        Book added = addBook(sectionPath, title, author, year);
+        return text.isEmpty() && cover.isEmpty() ? added : setDetails(added.id(), text, cover);
+    }
+
+    private static String cleanDescription(String description) {
+        String text = description == null ? "" : description.strip();
+        if (text.length() > MAX_DESCRIPTION) {
+            throw new IllegalArgumentException("Description is longer than " + MAX_DESCRIPTION + " characters");
+        }
+        return text;
+    }
+
+    private static String cleanCover(String coverUrl) {
+        String cover = coverUrl == null ? "" : coverUrl.strip();
+        if (!cover.isEmpty() && !(cover.startsWith("https://") || cover.startsWith("http://"))) {
+            throw new IllegalArgumentException("Cover must be a web address starting with http:// or https://");
+        }
+        if (cover.length() > MAX_COVER_URL) {
+            throw new IllegalArgumentException("Cover address is longer than " + MAX_COVER_URL + " characters");
+        }
+        return cover;
     }
 
     public void deleteBook(String bookId) {

@@ -313,4 +313,83 @@ class ApiServerTest {
         Res notFoundBook = get("/api/books/B-404");
         assertTrue(notFoundBook.has("\"error\":\"No book B-404\""), "domain 404 keeps its own message");
     }
+
+    @Test
+    void waitlistOverHttp() throws Exception {
+        assertEquals(409, post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status(),
+                "a book on the shelf needs no waitlist");
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        Res joined = post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}");
+        assertEquals(201, joined.status());
+        assertTrue(joined.has("\"status\":\"WAITING\"") && joined.has("\"position\":1"));
+        assertTrue(post("/api/holds", "{\"memberId\":\"M-3\",\"bookId\":\"B-1\"}").has("\"position\":2"));
+        assertEquals(409, post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status(), "already waiting");
+        assertTrue(get("/api/books/B-1").has("\"waitlist\":2"));
+
+        post("/api/loans/" + loan + "/return", null);
+        Res queue = get("/api/holds?bookId=B-1");
+        assertTrue(queue.has("\"status\":\"READY\"") && queue.has("\"memberId\":\"M-2\""));
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-1\"}").status(),
+                "kept for the first reader in the queue");
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status());
+        assertTrue(get("/api/holds?memberId=M-2").has("\"status\":\"FULFILLED\""));
+
+        String hold = get("/api/holds?memberId=M-3").body().replaceAll(".*\"id\":\"(H-\\d+)\".*", "$1");
+        Res left = call("DELETE", "/api/holds/" + hold, null);
+        assertEquals(200, left.status());
+        assertTrue(left.has("\"status\":\"CANCELLED\""));
+        assertTrue(get("/api/activity").has("UNWAITLIST"));
+        assertEquals(404, call("DELETE", "/api/holds/H-404", null).status());
+        assertEquals(400, post("/api/holds", "{\"memberId\":\"M-2\"}").status());
+    }
+
+    @Test
+    void bookDescriptionAndCover() throws Exception {
+        Res created = post("/api/books", "{\"section\":\"Art\",\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1972,"
+                + "\"description\":\"Essays on how we look at art.\",\"coverUrl\":\"https://example.org/ways.jpg\"}");
+        assertEquals(201, created.status());
+        assertTrue(created.has("\"description\":\"Essays on how we look at art.\"") && created.has("\"coverUrl\":\"https://example.org/ways.jpg\""));
+        String id = created.body().replaceAll(".*\"id\":\"(B-\\d+)\".*", "$1");
+        Res edited = call("PUT", "/api/books/" + id, "{\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1973}");
+        assertTrue(edited.has("\"year\":1973") && edited.has("example.org/ways.jpg"), "leaving the fields out keeps them");
+        assertTrue(call("PUT", "/api/books/" + id, "{\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1973,\"coverUrl\":\"\"}")
+                .has("\"coverUrl\":\"\""));
+        assertEquals(400, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"coverUrl\":\"ftp://x\"}").status());
+        assertTrue(!get("/api/books").has("\"title\":\"X\""), "a refused cover adds nothing");
+        assertTrue(get("/api/books/B-1").has("\"description\":\"\""));
+    }
+
+    @Test
+    void monthlyReport() throws Exception {
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-4\"}");
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-2\",\"from\":9,\"to\":12}");
+        post("/api/clock/advance", "{\"days\":20}");
+        post("/api/loans/" + loan + "/return", null);
+
+        Res r = get("/api/reports?months=3");
+        assertEquals(200, r.status());
+        assertTrue(r.has("\"from\":\"2026-07-01\"") && r.has("\"to\":\"2026-09-21\""));
+        assertTrue(r.has("{\"month\":\"2026-09\",\"count\":3}"), r.body());
+        assertTrue(r.has("{\"month\":\"2026-09\",\"amount\":") && !r.has("\"amount\":0.00}]"), "a late return was fined");
+        assertTrue(r.body().indexOf("\"roomId\":\"RM-2\"") < r.body().indexOf("\"roomId\":\"RM-1\""), "RM-2 was booked, so it ranks first");
+        assertTrue(r.has("\"hours\":3") && r.has("{\"memberId\":\"M-1\",\"name\":"));
+        assertTrue(get("/api/reports").has("\"from\":\"2026-04-01\""), "six months by default");
+        assertEquals(400, get("/api/reports?months=0").status());
+        assertEquals(400, get("/api/reports?months=abc").status());
+    }
+
+    @Test
+    void openApiDocumentListsEveryEndpoint() throws Exception {
+        Res doc = get("/api/openapi.json");
+        assertEquals(200, doc.status());
+        assertTrue(doc.has("\"openapi\": \"3.0.3\"") && doc.has("\"version\": \"" + ApiServer.VERSION + "\""));
+        for (String path : new String[] {"/api/books/{id}", "/api/holds", "/api/reports", "/api/loans/{id}/return",
+                "/api/reservations", "/api/members/{id}/payments", "/api/auth/login"}) {
+            assertTrue(doc.has("\"" + path + "\""), path);
+        }
+    }
 }

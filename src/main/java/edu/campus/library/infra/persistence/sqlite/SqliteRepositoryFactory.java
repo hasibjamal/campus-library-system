@@ -2,6 +2,7 @@ package edu.campus.library.infra.persistence.sqlite;
 
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
+import edu.campus.library.domain.hold.Hold;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
 import edu.campus.library.domain.room.Room;
@@ -41,5 +42,10 @@ public class SqliteRepositoryFactory implements RepositoryFactory {
     @Override
     public CatalogRepository catalog() {
         return new SqliteCatalogRepository(db);
+    }
+
+    @Override
+    public Repository<Hold> holds() {
+        return new SqliteHoldRepository(db);
     }
 }

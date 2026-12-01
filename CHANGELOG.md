@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+- Librarian sign-in: password hashed with PBKDF2, session cookie (HttpOnly, SameSite=Strict) or Bearer token,
+  every API call except health and the API description needs it. Password from `LIBRARY_PASSWORD`;
+  `--no-login` switches it off (ADR-0015).
+- Waitlist: readers queue for a book that is out; when it comes back the first reader is told and the book is
+  kept for them. New `HoldCheck` in the eligibility chain, `/api/holds` endpoints and a Waitlist dialog on the
+  catalogue cards.
+- Books can have a description and a cover picture; a details dialog shows them. Older SQLite files get the
+  new columns automatically.
+- Members and Loans tables: click a column to sort, 10 rows per page.
+- Reports page and `GET /api/reports`: books lent and fines charged per month, busiest study rooms, top readers.
+- OpenAPI 3 description at `/api/openapi.json` and an API reference page (`/api-docs.html`).
+- Docker image and `docker compose` file; CI builds and smoke-tests the image.
+
+### Changed
+- `LibraryFacade` takes the waitlist service; `RepositoryFactory` has `holds()` in all three storage families.
+- Activity log also shows cancelled reservations and waitlist changes.
+
+### Fixed
+- Browser tests updated for the sign-in screen.
+
 ## 1.1.0
 
 ### Added

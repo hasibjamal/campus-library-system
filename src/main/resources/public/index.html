@@ -13,6 +13,19 @@
 </head>
 <body>
 <div class="loading-bar" id="loading" hidden></div>
+<div class="login-screen" id="login-screen" hidden>
+  <form class="login-card" id="login-form" novalidate>
+    <div class="brand-mark big" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
+    </div>
+    <h1>Campus Library</h1>
+    <p class="muted">Sign in to the librarian desk</p>
+    <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username" value="librarian" required></div>
+    <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password" required></div>
+    <div class="form-error" id="login-error" hidden></div>
+    <button class="btn primary wide" type="submit">Sign in</button>
+  </form>
+</div>
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
@@ -30,9 +43,16 @@
       <button data-view="members"><span data-icon="users"></span>Members</button>
       <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
       <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
+      <button data-view="reports"><span data-icon="chart"></span>Reports</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
+      <a class="nav-link" href="/api-docs.html" target="_blank" rel="noopener"><span data-icon="code"></span>API reference</a>
     </nav>
     <div class="sidebar-foot">
+      <div class="user" id="user-box" hidden>
+        <div class="avatar small" id="user-avatar">L</div>
+        <span id="user-name" class="grow"></span>
+        <button class="icon-btn dark" id="logout" title="Sign out"><span data-icon="logout"></span></button>
+      </div>
       <div class="store"><span class="dot"></span><span id="store">connecting…</span></div>
     </div>
   </aside>
@@ -131,10 +151,16 @@
         </div>
         <div class="card flush">
           <table class="table">
-            <thead><tr><th>Member</th><th>Type</th><th>Active loans</th><th>Fines</th><th class="right">Actions</th></tr></thead>
+            <thead id="member-head"><tr>
+              <th><button class="th-sort" data-sort="name">Member</button></th>
+              <th><button class="th-sort" data-sort="type">Type</button></th>
+              <th><button class="th-sort" data-sort="loans">Active loans</button></th>
+              <th><button class="th-sort" data-sort="fines">Fines</button></th>
+              <th class="right">Actions</th></tr></thead>
             <tbody id="member-rows"></tbody>
           </table>
         </div>
+        <nav class="pager" id="member-pager" aria-label="Member pages"></nav>
       </section>
 
       <!-- LOANS -->
@@ -149,10 +175,17 @@
         </div>
         <div class="card flush">
           <table class="table">
-            <thead><tr><th>Book</th><th>Member</th><th>State</th><th>Due</th><th>Fine</th><th class="right">Actions</th></tr></thead>
+            <thead id="loan-head"><tr>
+              <th><button class="th-sort" data-sort="book">Book</button></th>
+              <th><button class="th-sort" data-sort="member">Member</button></th>
+              <th><button class="th-sort" data-sort="state">State</button></th>
+              <th><button class="th-sort" data-sort="due">Due</button></th>
+              <th><button class="th-sort" data-sort="fine">Fine</button></th>
+              <th class="right">Actions</th></tr></thead>
             <tbody id="loan-rows"></tbody>
           </table>
         </div>
+        <nav class="pager" id="loan-pager" aria-label="Loan pages"></nav>
       </section>
 
       <!-- ROOMS -->
@@ -175,6 +208,36 @@
       </section>
 
       <!-- ACTIVITY -->
+      <!-- REPORTS -->
+      <section class="view" id="view-reports">
+        <div class="toolbar">
+          <div class="segmented" id="report-months" role="group" aria-label="Report period">
+            <button data-months="3">3 months</button><button data-months="6" class="on">6 months</button><button data-months="12">12 months</button>
+          </div>
+          <span class="grow"></span>
+          <span class="muted small" id="report-period"></span>
+        </div>
+        <div class="kpis" id="report-kpis"></div>
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-head"><h2>Books lent per month</h2><span class="muted small">Picked up at the desk</span></div>
+            <div class="columns" id="report-loans"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Fines charged per month</h2><span class="muted small">Charged when a late book comes back</span></div>
+            <div class="columns warn" id="report-fines"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Busiest study rooms</h2><span class="muted small">Booked hours</span></div>
+            <div class="bars" id="report-rooms"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Top readers</h2><span class="muted small">Most books borrowed</span></div>
+            <ol class="ranking" id="report-readers"></ol>
+          </div>
+        </div>
+      </section>
+
       <section class="view" id="view-activity">
         <div class="dash-grid">
           <div class="card">

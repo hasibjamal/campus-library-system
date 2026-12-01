@@ -2,6 +2,7 @@ package edu.campus.library;
 
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
+import edu.campus.library.domain.hold.Hold;
 import edu.campus.library.domain.fine.DailyCappedFine;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
@@ -34,12 +35,16 @@ import edu.campus.library.service.command.CommandHistory;
 import edu.campus.library.service.eligibility.ActiveMemberCheck;
 import edu.campus.library.service.eligibility.BookAvailableCheck;
 import edu.campus.library.service.eligibility.EligibilityCheck;
+import edu.campus.library.service.eligibility.HoldCheck;
+import edu.campus.library.service.HoldService;
 import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
 import edu.campus.library.service.importing.CsvBookImporter;
 import edu.campus.library.service.importing.TsvBookImporter;
 import edu.campus.library.ui.ConsoleMenu;
 import edu.campus.library.web.ApiServer;
+import edu.campus.library.service.auth.AuthService;
+import edu.campus.library.service.auth.PasswordHasher;
 
 import java.io.PrintStream;
 import java.math.BigDecimal;
@@ -74,7 +79,15 @@ public final class App {
         System.out.println("Store: " + store);
         if (web) {
             int port = Integer.parseInt(option(options, "--port=", "7070"));
-            ApiServer server = startWeb(factory, LocalDate.now(), port, System.out, store);
+            ApiServer server;
+            if (options.contains("--no-login")) {
+                server = startWeb(factory, LocalDate.now(), port, System.out, store);
+                System.out.println("Login is switched off (--no-login).");
+            } else {
+                String password = System.getenv().getOrDefault("LIBRARY_PASSWORD", "library123");
+                server = startWeb(factory, LocalDate.now(), port, System.out, store, password);
+                System.out.println("Log in as: librarian  (password from LIBRARY_PASSWORD, default library123)");
+            }
             System.out.println("Website running: http://localhost:" + server.port() + "  (Ctrl+C to stop)");
             return;
         }
@@ -82,10 +95,18 @@ public final class App {
         new ConsoleMenu(library, System.in, System.out).run();
     }
 
-    /** Wires the system and starts the website and REST API. Port 0 picks a free port (tests). */
+    /** Wires the system and starts the website and REST API without login. Port 0 picks a free port (tests). */
     public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
                                      PrintStream out, String storeLabel) {
         return new ApiServer(build(factory, startDate, out), storeLabel).start(port);
+    }
+
+    /** Same, with librarian login: the account "librarian" with the given password. */
+    public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
+                                     PrintStream out, String storeLabel, String librarianPassword) {
+        AuthService auth = new AuthService(Map.of("librarian", PasswordHasher.hash(librarianPassword)),
+                java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
+        return new ApiServer(build(factory, startDate, out), storeLabel, auth).start(port);
     }
 
     private static String option(List<String> options, String prefix, String fallback) {
@@ -101,10 +122,11 @@ public final class App {
         Repository<Room> rooms = factory.rooms();
         Repository<RoomReservation> reservations = factory.roomReservations();
         CatalogRepository catalog = factory.catalog();
+        Repository<Hold> holds = factory.holds();
         DemoData.seedIfEmpty(members, rooms, catalog);
 
         SimulatedDate date = new SimulatedDate(startDate);
-        IdGenerator ids = new IdGenerator(nextFreeId(members, loans, reservations, catalog));
+        IdGenerator ids = new IdGenerator(nextFreeId(members, loans, reservations, catalog, holds));
 
         // Observer: subject + subscribers
         LoanEvents events = new LoanEvents();
@@ -124,12 +146,18 @@ public final class App {
         EligibilityCheck eligibility = new ActiveMemberCheck();
         eligibility.then(new UnpaidFinesCheck(new BigDecimal("5.00")))
                    .then(new LoanLimitCheck())
-                   .then(new BookAvailableCheck());
+                   .then(new BookAvailableCheck())
+                   .then(new HoldCheck(holds));
 
         MemberService memberService = new MemberService(members, ids);
         CatalogService catalogService = new CatalogService(catalog, ids);
         LoanService loanService = new LoanService(loans, memberService, catalogService,
                 eligibility, fines, events, date, ids);
+
+        // Waitlist: observes returns and cancellations to hand the book to the next reader
+        HoldService holdService = new HoldService(holds, loanService, memberService, catalogService,
+                channels, date, ids);
+        events.subscribe(holdService);
 
         // Proxy wraps the real room service
         RoomBooking roomBooking = new AccessControlledRoomBooking(
@@ -138,17 +166,19 @@ public final class App {
         // Facade for the UI
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
                 new CommandHistory(), activity, date, ids,
-                List.of(new CsvBookImporter(), new TsvBookImporter()));   // Template Method variants
+                List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
+                holdService);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */
     static long nextFreeId(Repository<Member> m, Repository<Loan> l,
-                           Repository<RoomReservation> r, CatalogRepository c) {
+                           Repository<RoomReservation> r, CatalogRepository c, Repository<Hold> h) {
         Stream<String> all = Stream.of(
                 m.findAll().stream().map(Member::id),
                 l.findAll().stream().map(Loan::id),
                 r.findAll().stream().map(RoomReservation::id),
-                c.loadRoot().books().map(b -> b.id())).flatMap(s -> s);
+                c.loadRoot().books().map(b -> b.id()),
+                h.findAll().stream().map(Hold::id)).flatMap(s -> s);
         long max = all.mapToLong(App::numberPart).max().orElse(0);
         return Math.max(1000, max + 1);
     }

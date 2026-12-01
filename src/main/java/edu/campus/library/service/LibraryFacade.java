@@ -40,10 +40,12 @@ public class LibraryFacade {
     private final SimulatedDate date;
     private final IdGenerator ids;
     private final Map<String, CatalogImporter> importers;
+    private final HoldService holds;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
-                         SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers) {
+                         SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
+                         HoldService holds) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -52,8 +54,38 @@ public class LibraryFacade {
         this.activity = activity;
         this.date = date;
         this.ids = ids;
+        this.holds = holds;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- waitlist -----
+    public edu.campus.library.domain.hold.Hold joinWaitlist(String memberId, String bookId) {
+        edu.campus.library.domain.hold.Hold h = holds.join(memberId, bookId);
+        activity.record(date.today() + " WAITLIST hold=" + h.id() + " member=" + memberId + " book=" + bookId);
+        return h;
+    }
+
+    public edu.campus.library.domain.hold.Hold leaveWaitlist(String holdId) {
+        edu.campus.library.domain.hold.Hold h = holds.cancel(holdId);
+        activity.record(date.today() + " UNWAITLIST hold=" + h.id() + " member=" + h.memberId() + " book=" + h.bookId());
+        return h;
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> waitlistFor(String bookId) {
+        return holds.openHoldsFor(bookId);
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> waitlistOf(String memberId) {
+        return holds.holdsOf(memberId);
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> allHolds() {
+        return holds.all();
+    }
+
+    public int waitlistPosition(edu.campus.library.domain.hold.Hold hold) {
+        return holds.position(hold);
     }
 
     // ----- catalogue -----
@@ -89,6 +121,14 @@ public class LibraryFacade {
 
     public Book book(String bookId) {
         return catalog.getBook(bookId);
+    }
+
+    public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl) {
+        return catalog.addBook(sectionPath, title, author, year, description, coverUrl);
+    }
+
+    public Book setBookDetails(String bookId, String description, String coverUrl) {
+        return catalog.setDetails(bookId, description, coverUrl);
     }
 
     public Book updateBook(String bookId, String title, String author, int year) {
@@ -221,6 +261,27 @@ public class LibraryFacade {
 
     public List<RoomReservation> reservationsOn(LocalDate day) {
         return rooms.reservationsOn(day);
+    }
+
+    // ----- reports -----
+    /** Monthly figures for the last {@code months} calendar months, this month included. */
+    public LibraryReport report(int months) {
+        if (months < 1 || months > ReportBuilder.MAX_MONTHS) {
+            throw new IllegalArgumentException("months must be between 1 and " + ReportBuilder.MAX_MONTHS);
+        }
+        LocalDate today = date.today();
+        LocalDate from = java.time.YearMonth.from(today).minusMonths(months - 1L).atDay(1);
+        List<RoomReservation> bookings = new java.util.ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(today); d = d.plusDays(1)) {
+            bookings.addAll(rooms.reservationsOn(d));
+        }
+        return ReportBuilder.build(today, months, loans.all(), bookings, rooms.rooms(), id -> {
+            try {
+                return members.get(id).name();
+            } catch (java.util.NoSuchElementException e) {
+                return "(deleted member)";
+            }
+        });
     }
 
     // ----- time (demo) -----

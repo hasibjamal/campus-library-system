@@ -18,6 +18,11 @@ public class ActivityLog implements LoanListener {
                 + (e.amount().signum() > 0 ? " amount=" + e.amount() : ""));
     }
 
+    /** Adds a line for something that is not a loan event, such as a waitlist change. */
+    public void record(String line) {
+        lines.add(line);
+    }
+
     public List<String> lines() {
         return Collections.unmodifiableList(lines);
     }

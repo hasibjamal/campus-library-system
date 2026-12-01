@@ -17,15 +17,42 @@ const books = [{ id: 'B-1', title: 'Design Patterns', author: 'Gamma', year: 199
 const members = [{ id: 'M-1', name: 'Aigerim', email: 'a@campus.edu', type: 'STUDENT', active: true, fineBalance: '0.00' }];
 const loans = [], res = [], undo = [], log = [];
 const holds = id => loans.some(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
-const bookView = b => ({ ...b, available: !holds(b.id) });
+const waitlist = [];
+const openHolds = id => waitlist.filter(h => h.bookId === id && ['WAITING', 'READY'].includes(h.status));
+const bookView = b => ({ ...b, available: !holds(b.id), waitlist: openHolds(b.id).length });
+const holdView = h => ({ ...h, bookTitle: (books.find(b => b.id === h.bookId) || {}).title, memberName: (members.find(m => m.id === h.memberId) || {}).name,
+  position: openHolds(h.bookId).indexOf(h) + 1 });
 const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m.id && ['RESERVED','BORROWED','OVERDUE'].includes(l.state)).length });
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
+let signedIn = true;
+const reportCalls = [];
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
   const [p, q] = path.split('?');
   const json = (status, data) => ({ status, data });
+  if (p === '/api/auth/me') return signedIn ? json(200, { username: 'librarian', loginRequired: true }) : json(401, { error: 'Please sign in' });
+  if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
+  if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
+  if (!signedIn) return json(401, { error: 'Please sign in' });
+  if (p === '/api/holds' && method === 'GET') { const b = new URLSearchParams(q).get('bookId'); return json(200, openHolds(b).map(holdView)); }
+  if (p === '/api/holds' && method === 'POST') {
+    if (!holds(body.bookId)) return json(409, { error: 'The book is on the shelf' });
+    const h = { id: 'H-' + (waitlist.length + 1), bookId: body.bookId, memberId: body.memberId, joinedOn: today, status: 'WAITING', readyOn: null };
+    waitlist.push(h); log.push(today + ' WAITLIST hold=' + h.id + ' member=' + h.memberId + ' book=' + h.bookId); return json(201, holdView(h));
+  }
+  if ((m0 = p.match(/^\/api\/holds\/(H-\d+)$/))) { const h = waitlist.find(x => x.id === m0[1]); const v = holdView(h); h.status = 'CANCELLED'; return json(200, { ...v, status: 'CANCELLED' }); }
+  if (p === '/api/reports') {
+    const months = Number(new URLSearchParams(q).get('months') || 6);
+    reportCalls.push(months);
+    const list = Array.from({ length: months }, (_, i) => '2026-' + String(9 - months + 1 + i).padStart(2, '0'));
+    return json(200, { from: list[0] + '-01', to: today,
+      loansPerMonth: list.map((m, i) => ({ month: m, count: i === months - 1 ? loans.filter(l => l.state !== 'RESERVED').length : i })),
+      finesPerMonth: list.map((m, i) => ({ month: m, amount: (i * 0.5).toFixed(2) })),
+      busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
+      topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
+  }
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -44,7 +71,8 @@ function handle(method, path, body) {
   let m;
   if ((m = p.match(/^\/api\/books\/(B-\d+)$/))) {
     const b = books.find(x => x.id === m[1]);
-    if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year }); return json(200, bookView(b)); }
+    if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year });
+      if (body.description !== undefined) b.description = body.description; if (body.coverUrl !== undefined) b.coverUrl = body.coverUrl; return json(200, bookView(b)); }
     if (method === 'DELETE') { if (holds(b.id)) return json(409, { error: 'Book is on loan' }); books.splice(books.indexOf(b), 1); return json(204); }
   }
   if (p === '/api/books/import') return json(200, { imported: 1, errors: ['line 3: expected 4 fields but found 1'] });
@@ -329,6 +357,120 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
   check('overdue row tinted', $$('#loan-rows tr.row-late').length >= 1);
   loans.pop(); click($('#undo')); await tick(); await tick();
+
+  // waitlist
+  click($('#nav [data-view="books"]'));
+  const lend = $('#book-grid [data-borrow="B-1"]');
+  check('available book has no waitlist button', lend && !$('#book-grid [data-waitlist="B-1"]'));
+  loans.push({ id: 'L-900', bookId: 'B-1', memberId: 'M-1', state: 'BORROWED', dueDate: '2026-09-15', fine: '0.00', renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  const wl = $('#book-grid [data-waitlist="B-1"]');
+  check('on-loan book offers waitlist', !!wl);
+  click(wl); await tick(); await tick();
+  check('empty waitlist dialog', !$('#modal').hidden && $('#modal-title').textContent.includes('Waitlist') && $('#modal-body').textContent.includes('Nobody is waiting'));
+  setField('memberId', 'M-1'); submitModal(); await tick(); await tick();
+  check('joined waitlist toast', lastToast().includes('number 1 on the waitlist'));
+  check('waitlist count on card', $('#book-grid [data-waitlist="B-1"] .count') && $('#book-grid [data-waitlist="B-1"] .count').textContent === '1');
+  click($('#book-grid [data-waitlist="B-1"]')); await tick(); await tick();
+  check('queue listed', $$('#modal-body .waitlist li').length === 1 && $('#modal-body .waitlist').textContent.includes('Aigerim'));
+  click($('#modal-body [data-leave-hold]')); await tick(); await tick(); await tick();
+  check('left waitlist', lastToast().includes('left the waitlist') && $$('#modal-body .waitlist li').length === 0);
+  $('#modal-form [data-close].btn').click();
+  loans.pop(); click($('#undo')); await tick(); await tick();
+
+  // description and cover
+  click($('#nav [data-view="books"]'));
+  click($('#book-grid [data-edit-book="B-2"]'));
+  check('book form has description and cover', !!$('#modal-body [name="description"]') && $('#modal-body [name="coverUrl"]').type === 'url');
+  setField('description', 'A short history of our species.'); setField('coverUrl', 'https://example.org/sapiens.jpg');
+  submitModal(); await tick(); await tick();
+  check('description sent and shown', $('#book-grid').textContent.includes('A short history of our species.'));
+  check('cover image used', $('#book-grid .cover.has-image img.cover-img') && $('#book-grid .cover-img').getAttribute('src') === 'https://example.org/sapiens.jpg');
+  click($('#book-grid [data-book-details="B-2"]'));
+  check('book details dialog', !$('#modal').hidden && $('#modal-title').textContent === 'Sapiens' && $('#modal-body .details-desc').textContent.includes('short history'));
+  $('#modal-form [data-close].btn').click();
+
+  // members table: sort and pages
+  for (let i = 0; i < 12; i++) members.push({ id: 'M-5' + String(i).padStart(2, '0'), name: 'Reader ' + String.fromCharCode(76 - i), email: 'r' + i + '@campus.edu', type: i % 2 ? 'STAFF' : 'STUDENT', active: true, fineBalance: (i / 2).toFixed(2) });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="members"]'));
+  check('members paged at 10', $$('#member-rows tr').length === 10 && $$('#member-pager button[data-page]').length === 4);
+  click($('#member-head [data-sort="fines"]'));
+  const finesShown = () => $$('#member-rows tr').map(r => Number((r.textContent.match(/(\d+\.\d\d) owed/) || [0, 0])[1]));
+  check('sort by fines ascending', $('#member-head [data-sort="fines"]').dataset.dir === 'asc' && finesShown().every((v, i, a) => !i || a[i - 1] <= v));
+  click($('#member-head [data-sort="fines"]'));
+  check('sort by fines descending', $('#member-rows').textContent.indexOf('5.50 owed') < $('#member-rows').textContent.indexOf('5.00 owed')
+    && $('#member-head th:nth-child(4)').getAttribute('aria-sort') === 'descending');
+  click($('#member-pager [data-page="2"]'));
+  check('second page of members', $$('#member-rows tr').length === members.length - 10 && $('#member-rows').textContent.includes('No fines'));
+  click($('#member-head [data-sort="fines"]'));
+  check('third click restores default order', !$('#member-head .th-sort.on') && $('#member-rows tr td').textContent.includes(members[0].name));
+  check('sort remembered', JSON.parse(w.localStorage.getItem(Object.keys(w.localStorage).find(k => k.includes('pref')) || 'x') || '{}').sorts !== undefined);
+  for (let i = members.length - 1; i >= 0; i--) if (members[i].id.startsWith('M-5')) members.splice(i, 1);
+  click($('#undo')); await tick(); await tick();
+  check('pager gone with few members', $('#member-pager').innerHTML === '');
+
+  // loans table: sort and pages
+  for (let i = 0; i < 11; i++) loans.push({ id: 'L-6' + String(i).padStart(2, '0'), bookId: i % 2 ? 'B-1' : 'B-2', memberId: 'M-1', state: 'RETURNED',
+    dueDate: '2026-08-' + String(10 + i), fine: (i % 3).toFixed(2), renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
+  check('loans paged at 10', $$('#loan-rows tr').length === 10 && !!$('#loan-pager [data-page="2"]'));
+  click($('#loan-head [data-sort="due"]'));
+  const dues = () => $$('#loan-rows tr').map(r => (r.textContent.match(/2026-\d\d-\d\d/) || ['9999'])[0]);
+  check('loans sorted by due date', dues()[0] === '2026-08-10' && dues().every((v, i, a) => !i || a[i - 1] <= v));
+  click($('#loan-head [data-sort="due"]'));
+  check('loans sorted by due date, latest first', dues().every((v, i, a) => !i || a[i - 1] >= v) && $('#loan-head th:nth-child(4)').getAttribute('aria-sort') === 'descending');
+  click($('#loan-pager [data-page="2"]'));
+  check('second page of loans', $$('#loan-rows tr').length === loans.length - 10);
+  $('#loan-search').value = 'L-605'; $('#loan-search').dispatchEvent(new w.Event('input'));
+  check('search goes back to page 1', $$('#loan-rows tr').length === 1 && $('#loan-pager').innerHTML === '');
+  $('#loan-search').value = ''; $('#loan-search').dispatchEvent(new w.Event('input'));
+  click($('#loan-head [data-sort="due"]'));
+  for (let i = loans.length - 1; i >= 0; i--) if (loans[i].id.startsWith('L-6')) loans.splice(i, 1);
+  click($('#undo')); await tick(); await tick();
+
+  // reports
+  click($('#nav [data-view="reports"]')); await tick(); await tick();
+  check('reports page', $('#view-reports').classList.contains('active') && $('#page-title').textContent === 'Reports' && reportCalls[reportCalls.length - 1] === 6);
+  check('six month columns', $$('#report-loans .column').length === 6 && $$('#report-fines .column').length === 6);
+  check('report kpis', $$('#report-kpis .kpi').length === 4 && $('#report-kpis').textContent.includes('Fines charged'));
+  check('busiest rooms bars', $$('#report-rooms .bar-row').length === 2 && $('#report-rooms').textContent.includes('5 h'));
+  check('top readers', $$('#report-readers li').length === 2 && $('#report-readers').textContent.includes('3 books'));
+  click($('#report-months [data-months="3"]')); await tick(); await tick();
+  check('period switch', reportCalls[reportCalls.length - 1] === 3 && $$('#report-loans .column').length === 3 && $('#report-months [data-months="3"]').classList.contains('on'));
+  check('period label', $('#report-period').textContent.startsWith('2026-07-01'));
+
+  // sign-in
+  check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
+  click($('#logout')); await tick();
+  check('sign out shows login', !$('#login-screen').hidden);
+  $('#login-pass').value = 'nope';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('wrong password message', !$('#login-error').hidden && $('#login-error').textContent.includes('Wrong'));
+  $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
+
+  // API reference page
+  const docsHtml = fs.readFileSync(PUB + 'api-docs.html', 'utf8');
+  const openapi = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'resources', 'openapi.json'), 'utf8'));
+  const docs = new JSDOM(docsHtml.replace(/<link[^>]+>/g, ''), { runScripts: 'dangerously', url: 'http://localhost:7070/api-docs.html',
+    beforeParse(win) { win.fetch = async (u) => ({ status: 200, json: async () => openapi, text: async () => JSON.stringify({ ok: true, url: u }) }); } });
+  await tick(); await tick();
+  const d$ = s2 => docs.window.document.querySelector(s2), d$$ = s2 => [...docs.window.document.querySelectorAll(s2)];
+  const totalOps = Object.values(openapi.paths).reduce((a, m) => a + Object.keys(m).length, 0);
+  check('docs list every operation', d$$('details.op').length === totalOps && totalOps >= 48);
+  check('docs show version', d$('#api-version').textContent === 'v' + openapi.info.version);
+  d$('#filter').value = 'hold'; d$('#filter').dispatchEvent(new docs.window.Event('input'));
+  check('docs filter', d$$('details.op').length === 3 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
+  d$('#filter').value = ''; d$('#filter').dispatchEvent(new docs.window.Event('input'));
+  d$('#tags [data-tag="Loans"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
+  check('docs tag chip', d$$('section.group').length === 1 && d$('section.group h2').textContent === 'Loans');
+  check('docs request body shape', d$('details[data-path="/api/loans"][data-verb="post"] .schema').textContent.includes('memberId: string'));
+  d$('#tags [data-tag="Reports"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
+  d$('[data-try="/api/reports"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true })); await tick();
+  check('docs try it', d$('.try-out').textContent.startsWith('HTTP 200'));
 
   check('no script errors ' + JSON.stringify(errors), errors.length === 0);
   console.log(results.join('\n'));

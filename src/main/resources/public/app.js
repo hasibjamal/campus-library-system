@@ -33,7 +33,10 @@ const ICONS = {
   'chev-left': '<path d="m15 6-6 6 6 6"/>',
   'chev-right': '<path d="m9 6 6 6-6 6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
+  chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -61,6 +64,7 @@ async function request(method, path, body, raw) {
     options.headers['Content-Type'] = raw ? 'text/plain' : 'application/json';
   }
   const res = await fetch(path, options);
+  if (res.status === 401 && !path.startsWith('/api/auth/login')) showLogin();
   if (res.status === 204) return null;
   const type = res.headers.get('Content-Type') || '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
@@ -201,6 +205,7 @@ const TITLES = {
   members: ['Members', 'Students and staff who use the library'],
   loans: ['Loans', 'Reservations, borrowed books, returns and fines'],
   rooms: ['Study rooms', 'Daily schedule and bookings'],
+  reports: ['Reports', 'Lending, fines and room use month by month'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -214,6 +219,7 @@ function setView(name) {
   const [t, s] = TITLES[name];
   $('#page-title').textContent = t;
   $('#page-sub').textContent = s;
+  if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 document.addEventListener('click', (e) => {
@@ -272,7 +278,58 @@ async function refresh() {
   const overdue = stats.overdue;
   $('#nav-overdue').hidden = !overdue;
   $('#nav-overdue').textContent = overdue;
+  if (state.view === 'reports') await loadReport();
 }
+
+// ------------------------------------------------------------------ reports
+state.reportMonths = 6;
+const monthName = (ym) => new Date(ym + '-01T00:00:00').toLocaleString('en', { month: 'short' });
+function columnsHtml(points, label) {
+  const max = Math.max(1, ...points.map(p => p.value));
+  return points.map(p => `
+    <div class="column" title="${esc(p.month)}: ${esc(label(p.value))}">
+      <div class="column-plot">
+        <span class="column-bar" style="height:${Math.max(p.value ? 3 : 0, p.value / max * 100)}%" role="img" aria-label="${esc(p.month)}: ${esc(label(p.value))}">
+          <span class="column-value">${esc(label(p.value))}</span></span>
+      </div>
+      <span class="column-name">${esc(monthName(p.month))}</span>
+    </div>`).join('');
+}
+async function loadReport() {
+  const r = await api('GET', '/api/reports?months=' + state.reportMonths);
+  $$('#report-months button').forEach(b => b.classList.toggle('on', Number(b.dataset.months) === state.reportMonths));
+  $('#report-period').textContent = `${r.from} – ${r.to}`;
+  const lent = r.loansPerMonth.reduce((a, m) => a + m.count, 0);
+  const fined = r.finesPerMonth.reduce((a, m) => a + Number(m.amount), 0);
+  const hours = r.busiestRooms.reduce((a, m) => a + m.hours, 0);
+  $('#report-kpis').innerHTML = [
+    ['swap', 'tone-primary', lent, 'Books lent'],
+    ['coin', 'tone-warn', fined.toFixed(2), 'Fines charged'],
+    ['calendar', 'tone-info', hours, 'Room hours booked'],
+    ['users', 'tone-ok', hours ? r.busiestRooms[0].roomName : '—', 'Busiest room'],
+  ].map(([ic, tone, value, label]) => `<div class="kpi static"><div class="kpi-icon ${tone}">${icon(ic)}</div>
+    <div><div class="kpi-value">${esc(value)}</div><div class="kpi-label">${esc(label)}</div></div></div>`).join('');
+  $('#report-loans').innerHTML = columnsHtml(r.loansPerMonth.map(m => ({ month: m.month, value: m.count })), v => String(v));
+  $('#report-fines').innerHTML = columnsHtml(r.finesPerMonth.map(m => ({ month: m.month, value: Number(m.amount) })), v => v.toFixed(2));
+  const maxHours = Math.max(1, ...r.busiestRooms.map(x => x.hours));
+  $('#report-rooms').innerHTML = r.busiestRooms.length ? r.busiestRooms.map(x => `
+    <div class="bar-row" title="${esc(x.roomName)}: ${x.hours} h in ${x.bookings} booking(s)">
+      <span class="bar-name">${esc(x.roomName)}</span>
+      <span class="bar-track" role="img" aria-label="${esc(x.roomName)}: ${x.hours} hours"><span class="bar-avail" style="width:${x.hours / maxHours * 100}%"></span></span>
+      <span class="bar-value">${x.hours} h</span>
+    </div>`).join('') : emptyState('calendar', 'No rooms yet.');
+  $('#report-readers').innerHTML = r.topReaders.length ? r.topReaders.map(x => `
+    <li><div class="avatar" style="background:${gradient(x.name)}">${esc(initials(x.name))}</div>
+      <div class="grow"><b>${esc(x.name)}</b><div class="sub">${esc(x.memberId)}</div></div>
+      <span class="badge primary">${x.loans} book${x.loans === 1 ? '' : 's'}</span></li>`).join('')
+    : `<li>${emptyState('users', 'Nobody has borrowed a book in this period.')}</li>`;
+}
+$('#report-months').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-months]');
+  if (!b) return;
+  state.reportMonths = Number(b.dataset.months);
+  loadReport().catch(ex => toast(ex.message, true));
+});
 
 // ------------------------------------------------------------------ dashboard
 function renderDashboard() {
@@ -333,7 +390,8 @@ $$('[data-quick]').forEach(b => b.addEventListener('click', () => ({
 
 function renderActivity(lines, el) {
   const kinds = { RESERVED: ['calendar', 'tone-info'], BORROWED: ['swap', 'tone-primary'], RENEWED: ['refresh', 'tone-primary'],
-    RETURNED: ['check', 'tone-ok'], OVERDUE: ['alert', 'tone-bad'], FINE_CHARGED: ['coin', 'tone-warn'] };
+    RETURNED: ['check', 'tone-ok'], OVERDUE: ['alert', 'tone-bad'], FINE_CHARGED: ['coin', 'tone-warn'],
+    CANCELLED: ['x', 'tone-mute'], WAITLIST: ['users', 'tone-info'], UNWAITLIST: ['users', 'tone-mute'] };
   el.innerHTML = lines.length ? lines.slice().reverse().map(line => {
     const [date, type, ...rest] = line.split(' ');
     const [ic, tone] = kinds[type] || ['pulse', 'tone-info'];
@@ -380,16 +438,18 @@ function renderBooks() {
     : '';
   $('#book-grid').innerHTML = page.length ? page.map(b => `
     <article class="book">
-      <div class="cover" style="background:${gradient(b.title)}">
+      <div class="cover ${b.coverUrl ? 'has-image' : ''}" style="background:${gradient(b.title)}">
+        ${b.coverUrl ? `<img class="cover-img" src="${esc(b.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
         <div class="cover-initials">${esc(initials(b.title))}</div>
         <div class="cover-section">${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</div>
       </div>
       <div class="book-body">
-        <div class="book-title">${esc(b.title)}</div>
+        <button type="button" class="book-title link" data-book-details="${esc(b.id)}">${esc(b.title)}</button>
+        ${b.description ? `<p class="book-desc">${esc(b.description)}</p>` : ''}
         <div class="book-meta">${esc(b.author)} · ${b.year} · <span class="muted">${esc(b.id)}</span></div>
         <div class="book-foot">
-          ${b.available ? `<button class="btn small primary" data-borrow="${esc(b.id)}">${icon('swap')}Lend</button>` : `<button class="btn small" data-go="loans">${icon('clock')}See loan</button>`}
+          ${b.available ? `<button class="btn small primary" data-borrow="${esc(b.id)}">${icon('swap')}Lend</button>` : `<button class="btn small" data-waitlist="${esc(b.id)}">${icon('users')}Waitlist${b.waitlist ? ` <span class="count">${b.waitlist}</span>` : ''}</button>`}
           <button class="btn small icon" title="Edit" data-edit-book="${esc(b.id)}">${icon('edit')}</button>
           <button class="btn small icon danger" title="Delete" data-delete-book="${esc(b.id)}">${icon('trash')}</button>
         </div>
@@ -426,6 +486,8 @@ $('#book-grid').addEventListener('click', (e) => {
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.borrow) openNewLoan(null, t.dataset.borrow);
+  if (t.dataset.waitlist) openWaitlist(t.dataset.waitlist);
+  if (t.dataset.bookDetails) openBookDetails(t.dataset.bookDetails);
   if (t.dataset.editBook) openBookForm(state.books.find(b => b.id === t.dataset.editBook));
   if (t.dataset.deleteBook) {
     const b = state.books.find(x => x.id === t.dataset.deleteBook);
@@ -433,6 +495,68 @@ $('#book-grid').addEventListener('click', (e) => {
       async () => { await api('DELETE', '/api/books/' + b.id); return 'Deleted ' + b.title; });
   }
 });
+function openBookDetails(bookId) {
+  const b = state.books.find(x => x.id === bookId);
+  if (!b) return;
+  openModal({
+    title: b.title,
+    html: `<div class="details">
+      <div class="details-cover" style="background:${gradient(b.title)}">${b.coverUrl
+        ? `<img src="${esc(b.coverUrl)}" alt="Cover of ${esc(b.title)}" referrerpolicy="no-referrer">`
+        : `<span>${esc(initials(b.title))}</span>`}</div>
+      <div>
+        <dl>
+          <dt>Author</dt><dd>${esc(b.author)}</dd>
+          <dt>Year</dt><dd>${b.year}</dd>
+          <dt>Section</dt><dd>${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</dd>
+          <dt>Status</dt><dd><span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>${b.waitlist ? ` · ${b.waitlist} waiting` : ''}</dd>
+          <dt>Id</dt><dd class="muted">${esc(b.id)}</dd>
+        </dl>
+        <p class="details-desc">${b.description ? esc(b.description) : '<span class="muted">No description yet.</span>'}</p>
+      </div>
+    </div>`,
+  });
+}
+
+// ------------------------------------------------------------------ waitlist
+const HOLD_LABEL = { WAITING: ['info', 'Waiting'], READY: ['ok', 'Ready to collect'] };
+async function openWaitlist(bookId) {
+  const book = state.books.find(b => b.id === bookId) || { id: bookId, title: bookId };
+  const queue = await api('GET', '/api/holds?bookId=' + encodeURIComponent(bookId));
+  const waiting = new Set(queue.map(h => h.memberId));
+  const rows = queue.length ? `<ol class="waitlist">${queue.map(h => {
+    const [tone, label] = HOLD_LABEL[h.status] || ['mute', h.status];
+    return `<li><div class="grow"><b>${esc(h.memberName)}</b> <span class="muted">${esc(h.memberId)} · since ${esc(h.joinedOn)}</span></div>
+      <span class="badge ${tone}">${esc(label)}</span>
+      <button type="button" class="btn small icon danger" title="Remove from waitlist" data-leave-hold="${esc(h.id)}">${icon('trash')}</button></li>`;
+  }).join('')}</ol>` : `<p class="muted">Nobody is waiting for this book yet.</p>`;
+  const options = state.members.filter(m => m.active !== false && !waiting.has(m.id))
+    .map(m => ({ value: m.id, label: `${m.name} (${m.id})` }));
+  openModal({
+    title: 'Waitlist · ' + book.title,
+    submit: 'Add to waitlist',
+    html: `<p class="hint">When the book comes back, the first reader is told it is ready and it is kept for them.</p>${rows}`,
+    fields: [{ name: 'memberId', label: 'Add a member', type: 'select', required: true,
+      options: [{ value: '', label: 'Choose a member…' }, ...options] }],
+    onSubmit: async (d) => {
+      const h = await api('POST', '/api/holds', { memberId: d.memberId, bookId });
+      return `${h.memberName} is number ${h.position} on the waitlist for ${h.bookTitle}`;
+    },
+  });
+}
+$('#modal-body').addEventListener('click', async (e) => {
+  const t = e.target.closest('button[data-leave-hold]');
+  if (!t) return;
+  try {
+    const h = await api('DELETE', '/api/holds/' + t.dataset.leaveHold);
+    toast(`${h.memberName} left the waitlist`);
+    await refresh();
+    await openWaitlist(h.bookId);
+  } catch (ex) {
+    toast(ex.message, true);
+  }
+});
+
 function openBookForm(book) {
   const sections = [...new Set(state.books.map(b => b.section).filter(Boolean))].sort();
   openModal({
@@ -446,9 +570,14 @@ function openBookForm(book) {
       { row: [
         { name: 'author', label: 'Author', value: book ? book.author : '', required: true },
         { name: 'year', label: 'Year', type: 'number', min: 1450, max: 2100, value: book ? book.year : '', required: true }] },
+      { name: 'description', label: 'Description', type: 'textarea', rows: 3, value: book ? book.description || '' : '',
+        placeholder: 'A sentence or two about the book (optional)' },
+      { name: 'coverUrl', label: 'Cover picture address', type: 'url', value: book ? book.coverUrl || '' : '',
+        placeholder: 'https://…', hint: 'Optional. Without one, a coloured cover is drawn from the title.' },
     ],
     onSubmit: async (d) => {
-      const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year) };
+      const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year),
+        description: d.description, coverUrl: d.coverUrl };
       const saved = book ? await api('PUT', '/api/books/' + book.id, body) : await api('POST', '/api/books', body);
       return (book ? 'Updated ' : 'Added ') + saved.title;
     },
@@ -468,12 +597,71 @@ $('#open-import').addEventListener('click', () => openModal({
 }));
 
 // ------------------------------------------------------------------ members
+// ------------------------------------------------------------------ table sorting and paging
+const TABLE_PAGE = 10;
+state.tables = { members: { key: '', dir: 1, page: 1 }, loans: { key: '', dir: 1, page: 1 } };
+function pagerHtml(page, pages) {
+  return `<button data-page="${page - 1}" ${page === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>`
+    + Array.from({ length: pages }, (_, i) => `<button data-page="${i + 1}" class="${i + 1 === page ? 'on' : ''}" ${i + 1 === page ? 'aria-current="page"' : ''}>${i + 1}</button>`).join('')
+    + `<button data-page="${page + 1}" ${page === pages ? 'disabled' : ''} aria-label="Next page">›</button>`;
+}
+/** Sorts a copy of the list by the column chosen in the table header (numbers by value, text A–Z). */
+function sortRows(list, table, getters) {
+  const t = state.tables[table];
+  const get = getters[t.key];
+  if (!get) return list;
+  return list.slice().sort((a, b) => {
+    const x = get(a), y = get(b);
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return c * t.dir;
+  });
+}
+/** Returns the rows of the current page and draws the pager under the table. */
+function pageRows(list, table, pagerSel) {
+  const t = state.tables[table];
+  const pages = Math.max(1, Math.ceil(list.length / TABLE_PAGE));
+  t.page = Math.min(Math.max(1, t.page), pages);
+  $(pagerSel).innerHTML = pages > 1 ? pagerHtml(t.page, pages) : '';
+  return list.slice((t.page - 1) * TABLE_PAGE, t.page * TABLE_PAGE);
+}
+function markSorted(headSel, table) {
+  const t = state.tables[table];
+  $$(headSel + ' [data-sort]').forEach(b => {
+    const on = b.dataset.sort === t.key;
+    b.classList.toggle('on', on);
+    b.dataset.dir = on ? (t.dir > 0 ? 'asc' : 'desc') : '';
+    b.closest('th').setAttribute('aria-sort', on ? (t.dir > 0 ? 'ascending' : 'descending') : 'none');
+  });
+}
+/** Header clicks cycle a column: ascending, descending, then back to the default order. */
+function wireTable(table, headSel, pagerSel, render) {
+  $(headSel).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sort]');
+    if (!b) return;
+    const t = state.tables[table];
+    if (t.key !== b.dataset.sort) { t.key = b.dataset.sort; t.dir = 1; } else if (t.dir === 1) { t.dir = -1; } else { t.key = ''; t.dir = 1; }
+    t.page = 1;
+    render();
+    savePrefs();
+  });
+  $(pagerSel).addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-page]');
+    if (!b || b.disabled) return;
+    state.tables[table].page = Number(b.dataset.page);
+    render();
+  });
+}
+
 function renderMembers() {
   const q = $('#member-search').value.trim().toLowerCase();
   const list = state.members.filter(m =>
     (!q || (m.name + ' ' + m.email + ' ' + m.id).toLowerCase().includes(q)) &&
     (!state.memberType || m.type === state.memberType));
-  $('#member-rows').innerHTML = list.length ? list.map(m => {
+  const sorted = sortRows(list, 'members', {
+    name: m => m.name.toLowerCase(), type: m => m.type, loans: m => m.activeLoans, fines: m => Number(m.fineBalance) });
+  markSorted('#member-head', 'members');
+  const rows = pageRows(sorted, 'members', '#member-pager');
+  $('#member-rows').innerHTML = rows.length ? rows.map(m => {
     const owes = Number(m.fineBalance) > 0;
     return `<tr>
       <td><button class="person person-btn" data-details="${esc(m.id)}" title="Show details and loan history"><div class="avatar" style="background:${gradient(m.name)}">${esc(initials(m.name))}</div>
@@ -489,9 +677,11 @@ function renderMembers() {
       </div></td></tr>`;
   }).join('') : `<tr><td colspan="5">${emptyState('users', 'No members match.')}</td></tr>`;
 }
-$('#member-search').addEventListener('input', renderMembers);
+$('#member-search').addEventListener('input', () => { state.tables.members.page = 1; renderMembers(); });
+wireTable('members', '#member-head', '#member-pager', renderMembers);
 $$('#member-type button').forEach(b => b.addEventListener('click', () => {
   state.memberType = b.dataset.filter;
+  state.tables.members.page = 1;
   $$('#member-type button').forEach(x => x.classList.toggle('on', x === b));
   renderMembers();
   savePrefs();
@@ -574,7 +764,12 @@ function renderLoans() {
   const q = $('#loan-search').value.trim().toLowerCase();
   const list = state.loans.filter(l => (!state.loanState || l.state === state.loanState) &&
     (!q || [l.bookTitle, l.bookId, l.memberName, l.memberId, l.id].join(' ').toLowerCase().includes(q)));
-  $('#loan-rows').innerHTML = list.length ? list.map(l => {
+  const sorted = sortRows(list, 'loans', {
+    book: l => (l.bookTitle || '').toLowerCase(), member: l => (l.memberName || '').toLowerCase(), state: l => l.state,
+    due: l => l.dueDate || '9999-12-31', fine: l => Number(l.fine) });   // loans without a due date go last
+  markSorted('#loan-head', 'loans');
+  const rows = pageRows(sorted, 'loans', '#loan-pager');
+  $('#loan-rows').innerHTML = rows.length ? rows.map(l => {
     const buttons = [];
     if (l.state === 'RESERVED') buttons.push(['pickup', 'Pick up', ''], ['cancel', 'Cancel', 'danger']);
     if (l.state === 'BORROWED') buttons.push(['renew', 'Renew', ''], ['return', 'Return', 'primary']);
@@ -594,11 +789,13 @@ function renderLoans() {
     </tr>`;
   }).join('') : `<tr><td colspan="6">${emptyState('swap', 'No loans here.')}</td></tr>`;
 }
-$('#loan-search').addEventListener('input', renderLoans);
+$('#loan-search').addEventListener('input', () => { state.tables.loans.page = 1; renderLoans(); });
+wireTable('loans', '#loan-head', '#loan-pager', renderLoans);
 $('#loan-state').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   state.loanState = b.dataset.filter;
+  state.tables.loans.page = 1;
   renderLoans();
   savePrefs();
 });
@@ -730,7 +927,8 @@ $('#undo').addEventListener('click', () =>
 const PREFS_KEY = 'campus-library-prefs';
 function savePrefs() {
   const prefs = { view: state.view, bookSort: $('#book-sort').value, bookFilter: state.bookFilter,
-    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState };
+    bookSection: state.bookSection, memberType: state.memberType, loanState: state.loanState,
+    sorts: Object.fromEntries(Object.entries(state.tables).map(([k, t]) => [k, { key: t.key, dir: t.dir }])) };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* storage unavailable */ }
 }
 function restorePrefs() {
@@ -740,6 +938,9 @@ function restorePrefs() {
   state.bookSection = p.bookSection || '';
   state.memberType = p.memberType || '';
   state.loanState = p.loanState || '';
+  Object.entries(p.sorts || {}).forEach(([k, v]) => {
+    if (state.tables[k] && v && typeof v.key === 'string') Object.assign(state.tables[k], { key: v.key, dir: v.dir === -1 ? -1 : 1 });
+  });
   $('#book-sort').value = p.bookSort || '';
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.bookFilter));
   $$('#member-type button').forEach(x => x.classList.toggle('on', x.dataset.filter === state.memberType));
@@ -774,7 +975,48 @@ document.addEventListener('keydown', (e) => {
   if (hit) { e.preventDefault(); hit[2](); }
 });
 
+// ------------------------------------------------------------------ login
+function showLogin(message) {
+  $('#login-screen').hidden = false;
+  $('#user-box').hidden = true;
+  $('#login-error').hidden = !message;
+  $('#login-error').textContent = message || '';
+  setTimeout(() => $('#login-pass').focus(), 0);
+}
+function showUser(name) {
+  $('#login-screen').hidden = true;
+  $('#user-box').hidden = !name;
+  $('#user-name').textContent = name || '';
+  $('#user-avatar').textContent = (name || '?')[0].toUpperCase();
+}
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('#login-user').value.trim(), password = $('#login-pass').value;
+  if (!username || !password) { showLogin('Enter your username and password.'); return; }
+  try {
+    const r = await api('POST', '/api/auth/login', { username, password });
+    $('#login-pass').value = '';
+    showUser(r.username);
+    await refresh();
+  } catch (ex) {
+    showLogin(ex.message);
+  }
+});
+$('#logout').addEventListener('click', async () => {
+  try { await api('POST', '/api/auth/logout'); } catch (e) { /* already signed out */ }
+  showLogin();
+});
+async function start() {
+  try {
+    const me = await api('GET', '/api/auth/me');
+    showUser(me.loginRequired ? me.username : '');
+  } catch (e) {
+    return;   // the login screen is showing
+  }
+  await refresh();
+}
+
 // ------------------------------------------------------------------ start
 restorePrefs();
 paintIcons();
-refresh().catch(e => toast('Cannot reach the server: ' + e.message, true));
+start().catch(e => toast('Cannot reach the server: ' + e.message, true));
