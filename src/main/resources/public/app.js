@@ -280,6 +280,9 @@ function renderActivity(lines, el) {
 const memberName = (id) => (state.members.find(m => m.id === id) || { name: id }).name;
 
 // ------------------------------------------------------------------ books
+const PAGE_SIZE = 12;
+state.bookPage = 1;
+const resetPage = () => { state.bookPage = 1; };
 function renderBooks() {
   const q = $('#book-search').value.trim().toLowerCase();
   const section = $('#book-section').value;
@@ -303,7 +306,15 @@ function renderBooks() {
     ? `Showing ${list.length} of ${state.books.length} books`
     : `${state.books.length} books`;
   $('#clear-book-filters').hidden = !filtered;
-  $('#book-grid').innerHTML = list.length ? list.map(b => `
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  state.bookPage = Math.min(state.bookPage, pages);
+  const page = list.slice((state.bookPage - 1) * PAGE_SIZE, state.bookPage * PAGE_SIZE);
+  $('#book-pager').innerHTML = pages > 1
+    ? `<button data-page="${state.bookPage - 1}" ${state.bookPage === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>`
+      + Array.from({ length: pages }, (_, i) => `<button data-page="${i + 1}" class="${i + 1 === state.bookPage ? 'on' : ''}">${i + 1}</button>`).join('')
+      + `<button data-page="${state.bookPage + 1}" ${state.bookPage === pages ? 'disabled' : ''} aria-label="Next page">›</button>`
+    : '';
+  $('#book-grid').innerHTML = page.length ? page.map(b => `
     <article class="book">
       <div class="cover" style="background:${gradient(b.title)}">
         <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
@@ -321,9 +332,16 @@ function renderBooks() {
       </div>
     </article>`).join('') : emptyState('book', 'No books match your filters.');
 }
-$('#book-search').addEventListener('input', renderBooks);
-$('#book-section').addEventListener('change', renderBooks);
-$('#book-sort').addEventListener('change', renderBooks);
+$('#book-search').addEventListener('input', () => { resetPage(); renderBooks(); });
+$('#book-section').addEventListener('change', () => { resetPage(); renderBooks(); });
+$('#book-sort').addEventListener('change', () => { resetPage(); renderBooks(); });
+$('#book-pager').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-page]');
+  if (!b || b.disabled) return;
+  state.bookPage = Number(b.dataset.page);
+  renderBooks();
+  $('#view-books').scrollIntoView({ block: 'start' });
+});
 $('#clear-book-filters').addEventListener('click', () => {
   $('#book-search').value = '';
   $('#global-search').value = '';
@@ -335,6 +353,7 @@ $('#clear-book-filters').addEventListener('click', () => {
 $$('#book-availability button').forEach(b => b.addEventListener('click', () => {
   state.bookFilter = b.dataset.filter;
   $$('#book-availability button').forEach(x => x.classList.toggle('on', x === b));
+  resetPage();
   renderBooks();
 }));
 $('#book-grid').addEventListener('click', (e) => {

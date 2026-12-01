@@ -168,6 +168,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .link-btn { border: none; background: none; color: var(--primary); cursor: pointer; font-weight: 600; padding: 0; }
 .link-btn:hover { text-decoration: underline; }
 
+/* ---------- pager ---------- */
+.pager { display: flex; justify-content: center; gap: 6px; margin-top: 20px; }
+.pager button { min-width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 600; }
+.pager button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.pager button:disabled { opacity: .4; cursor: default; }
+
 /* ---------- book cards ---------- */
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .book { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); transition: transform .15s, box-shadow .15s; }
