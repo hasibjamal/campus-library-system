@@ -73,7 +73,9 @@ public class LoanService {
     public Loan cancelReservation(String loanId) {
         Loan loan = get(loanId);
         loan.cancel();
-        return loans.save(loan);
+        loans.save(loan);
+        publish(LoanEventType.CANCELLED, loan);
+        return loan;
     }
 
     public Loan returnBook(String loanId) {
