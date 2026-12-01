@@ -6,6 +6,7 @@ import edu.campus.library.domain.event.LoanEvent;
 import edu.campus.library.domain.event.LoanEventType;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
+import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.LoanRequest;
 
@@ -16,6 +17,7 @@ import java.util.NoSuchElementException;
 
 /** Main use case: reserve, borrow and return books; detect overdue loans. */
 public class LoanService {
+    private final java.util.function.ToIntFunction<MemberType> loanDays;
     private final Repository<Loan> loans;
     private final MemberService members;
     private final CatalogService catalog;
@@ -28,6 +30,14 @@ public class LoanService {
     public LoanService(Repository<Loan> loans, MemberService members, CatalogService catalog,
                        EligibilityCheck eligibility, FinePolicy finePolicy, LoanEvents events,
                        SimulatedDate date, IdGenerator ids) {
+        this(loans, members, catalog, eligibility, finePolicy, events, date, ids, MemberType::loanDays);
+    }
+
+    /** @param loanDays days a loan lasts per reader type, read at every pick-up and renewal */
+    public LoanService(Repository<Loan> loans, MemberService members, CatalogService catalog,
+                       EligibilityCheck eligibility, FinePolicy finePolicy, LoanEvents events,
+                       SimulatedDate date, IdGenerator ids, java.util.function.ToIntFunction<MemberType> loanDays) {
+        this.loanDays = loanDays;
         this.loans = loans;
         this.members = members;
         this.catalog = catalog;
@@ -54,7 +64,7 @@ public class LoanService {
     public Loan pickUp(String loanId) {
         Loan loan = get(loanId);
         Member member = members.get(loan.memberId());
-        loan.pickUp(date.today(), member.type().loanDays());
+        loan.pickUp(date.today(), loanDays.applyAsInt(member.type()));
         loans.save(loan);
         publish(LoanEventType.BORROWED, loan);
         return loan;
@@ -64,7 +74,7 @@ public class LoanService {
     public Loan renew(String loanId) {
         Loan loan = get(loanId);
         Member member = members.get(loan.memberId());
-        loan.renew(date.today(), member.type().loanDays());
+        loan.renew(date.today(), loanDays.applyAsInt(member.type()));
         loans.save(loan);
         publish(LoanEventType.RENEWED, loan);
         return loan;
