@@ -12,11 +12,19 @@ public final class Dtos {
     private Dtos() {
     }
 
-    public record BookView(String id, String title, String author, int year, String section, boolean available) {
-        static BookView of(CatalogEntry e, boolean available) {
+    public record BookView(String id, String title, String author, int year, String section, boolean available,
+                           int waitlist) {
+        static BookView of(CatalogEntry e, boolean available, int waitlist) {
             return new BookView(e.book().id(), e.book().title(), e.book().author(), e.book().year(),
-                    e.sectionPath(), available);
+                    e.sectionPath(), available, waitlist);
         }
+    }
+
+    public record HoldInput(String memberId, String bookId) {
+    }
+
+    public record HoldView(String id, String bookId, String bookTitle, String memberId, String memberName,
+                           String joinedOn, String status, String readyOn, int position) {
     }
 
     public record BookInput(String section, String title, String author, Integer year) {

@@ -15,6 +15,8 @@ import edu.campus.library.web.Dtos.AdvanceInput;
 import edu.campus.library.web.Dtos.BookInput;
 import edu.campus.library.web.Dtos.BookView;
 import edu.campus.library.web.Dtos.ErrorView;
+import edu.campus.library.web.Dtos.HoldInput;
+import edu.campus.library.web.Dtos.HoldView;
 import edu.campus.library.web.Dtos.LoanInput;
 import edu.campus.library.web.Dtos.LoginInput;
 import edu.campus.library.web.Dtos.LoanView;
@@ -31,6 +33,7 @@ import io.javalin.http.staticfiles.Location;
 
 import java.io.StringReader;
 import java.math.BigDecimal;
+import edu.campus.library.domain.hold.Hold;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
@@ -240,6 +243,22 @@ public class ApiServer {
         post("/api/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(ctx.pathParam("id")))));
         post("/api/loans/overdue-scan", ctx -> ctx.json(library.scanOverdue().stream().map(this::loanView).toList()));
 
+        // waitlist (holds on books that are out)
+        get("/api/holds", ctx -> {
+            String bookId = ctx.queryParam("bookId");
+            String memberId = ctx.queryParam("memberId");
+            List<Hold> list = bookId != null ? library.waitlistFor(bookId)
+                    : memberId != null ? library.waitlistOf(memberId)
+                    : library.allHolds();
+            ctx.json(list.stream().map(this::holdView).toList());
+        });
+        post("/api/holds", ctx -> {
+            HoldInput in = body(ctx, HoldInput.class);
+            Hold h = library.joinWaitlist(required(in.memberId(), "memberId"), required(in.bookId(), "bookId"));
+            ctx.status(201).json(holdView(h));
+        });
+        delete("/api/holds/{id}", ctx -> ctx.json(holdView(library.leaveWaitlist(ctx.pathParam("id")))));
+
         // rooms and reservations (create, read, delete, undo)
         get("/api/rooms", ctx -> ctx.json(library.rooms()));
         get("/api/reservations", ctx -> {
@@ -342,7 +361,7 @@ public class ApiServer {
                         || e.book().title().toLowerCase(Locale.ROOT).contains(needle)
                         || e.book().author().toLowerCase(Locale.ROOT).contains(needle)
                         || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle))
-                .map(e -> BookView.of(e, library.isAvailable(e.book().id())))
+                .map(e -> BookView.of(e, library.isAvailable(e.book().id()), library.waitlistFor(e.book().id()).size()))
                 .filter(v -> available == null || v.available() == Boolean.parseBoolean(available))
                 .toList();
         String sort = ctx.queryParam("sort");
@@ -431,7 +450,7 @@ public class ApiServer {
                 .filter(e -> e.book().id().equals(bookId))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("No book " + bookId));
-        return BookView.of(entry, library.isAvailable(bookId));
+        return BookView.of(entry, library.isAvailable(bookId), library.waitlistFor(bookId).size());
     }
 
     private String titleOf(String bookId) {
@@ -458,6 +477,19 @@ public class ApiServer {
             name = "(deleted member)";
         }
         return LoanView.of(l, title, name, library.today());
+    }
+
+    private HoldView holdView(Hold h) {
+        String name;
+        try {
+            name = library.member(h.memberId()).name();
+        } catch (NoSuchElementException e) {
+            name = "(deleted member)";
+        }
+        return new HoldView(h.id(), h.bookId(), titleOf(h.bookId()), h.memberId(), name,
+                h.joinedOn().toString(), h.status().name(),
+                h.readyOn() == null ? null : h.readyOn().toString(),
+                h.status().isOpen() ? library.waitlistPosition(h) : 0);
     }
 
     private ReservationView reservationView(RoomReservation r) {

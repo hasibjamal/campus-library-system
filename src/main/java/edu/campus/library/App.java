@@ -166,7 +166,8 @@ public final class App {
         // Facade for the UI
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
                 new CommandHistory(), activity, date, ids,
-                List.of(new CsvBookImporter(), new TsvBookImporter()));   // Template Method variants
+                List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
+                holdService);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */

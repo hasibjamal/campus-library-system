@@ -40,10 +40,12 @@ public class LibraryFacade {
     private final SimulatedDate date;
     private final IdGenerator ids;
     private final Map<String, CatalogImporter> importers;
+    private final HoldService holds;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
-                         SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers) {
+                         SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
+                         HoldService holds) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -52,8 +54,38 @@ public class LibraryFacade {
         this.activity = activity;
         this.date = date;
         this.ids = ids;
+        this.holds = holds;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- waitlist -----
+    public edu.campus.library.domain.hold.Hold joinWaitlist(String memberId, String bookId) {
+        edu.campus.library.domain.hold.Hold h = holds.join(memberId, bookId);
+        activity.record(date.today() + " WAITLIST hold=" + h.id() + " member=" + memberId + " book=" + bookId);
+        return h;
+    }
+
+    public edu.campus.library.domain.hold.Hold leaveWaitlist(String holdId) {
+        edu.campus.library.domain.hold.Hold h = holds.cancel(holdId);
+        activity.record(date.today() + " UNWAITLIST hold=" + h.id() + " member=" + h.memberId() + " book=" + h.bookId());
+        return h;
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> waitlistFor(String bookId) {
+        return holds.openHoldsFor(bookId);
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> waitlistOf(String memberId) {
+        return holds.holdsOf(memberId);
+    }
+
+    public List<edu.campus.library.domain.hold.Hold> allHolds() {
+        return holds.all();
+    }
+
+    public int waitlistPosition(edu.campus.library.domain.hold.Hold hold) {
+        return holds.position(hold);
     }
 
     // ----- catalogue -----

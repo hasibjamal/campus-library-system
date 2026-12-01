@@ -313,4 +313,34 @@ class ApiServerTest {
         Res notFoundBook = get("/api/books/B-404");
         assertTrue(notFoundBook.has("\"error\":\"No book B-404\""), "domain 404 keeps its own message");
     }
+
+    @Test
+    void waitlistOverHttp() throws Exception {
+        assertEquals(409, post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status(),
+                "a book on the shelf needs no waitlist");
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        Res joined = post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}");
+        assertEquals(201, joined.status());
+        assertTrue(joined.has("\"status\":\"WAITING\"") && joined.has("\"position\":1"));
+        assertTrue(post("/api/holds", "{\"memberId\":\"M-3\",\"bookId\":\"B-1\"}").has("\"position\":2"));
+        assertEquals(409, post("/api/holds", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status(), "already waiting");
+        assertTrue(get("/api/books/B-1").has("\"waitlist\":2"));
+
+        post("/api/loans/" + loan + "/return", null);
+        Res queue = get("/api/holds?bookId=B-1");
+        assertTrue(queue.has("\"status\":\"READY\"") && queue.has("\"memberId\":\"M-2\""));
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"B-1\"}").status(),
+                "kept for the first reader in the queue");
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-1\"}").status());
+        assertTrue(get("/api/holds?memberId=M-2").has("\"status\":\"FULFILLED\""));
+
+        String hold = get("/api/holds?memberId=M-3").body().replaceAll(".*\"id\":\"(H-\\d+)\".*", "$1");
+        Res left = call("DELETE", "/api/holds/" + hold, null);
+        assertEquals(200, left.status());
+        assertTrue(left.has("\"status\":\"CANCELLED\""));
+        assertTrue(get("/api/activity").has("UNWAITLIST"));
+        assertEquals(404, call("DELETE", "/api/holds/H-404", null).status());
+        assertEquals(400, post("/api/holds", "{\"memberId\":\"M-2\"}").status());
+    }
 }
