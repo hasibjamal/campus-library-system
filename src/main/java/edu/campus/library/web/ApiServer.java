@@ -389,7 +389,12 @@ public class ApiServer {
         get("/api/undo", ctx -> ctx.json(library.undoHistory()));
 
         // activity and simulated clock
-        get("/api/activity", ctx -> ctx.json(library.activity()));
+        get("/api/activity", ctx -> ctx.json(filteredActivity(ctx)));
+        get("/api/export/activity.csv", ctx -> csv(ctx, "activity.csv", List.of("date", "type", "details"),
+                filteredActivity(ctx).stream().map(line -> {
+                    String[] p = line.split(" ", 3);
+                    return List.<Object>of(p[0], p.length > 1 ? p[1] : "", p.length > 2 ? p[2] : "");
+                }).toList()));
         get("/api/clock", ctx -> ctx.json(Map.of("today", library.today().toString())));
         post("/api/clock/advance", ctx -> {
             AdvanceInput in = body(ctx, AdvanceInput.class);
@@ -460,6 +465,34 @@ public class ApiServer {
         m.put("staff", rulesView(s.staff()));
         m.put("fineLimit", s.fineLimit().toPlainString());
         return m;
+    }
+
+    /** Activity lines ("date TYPE details"), filtered by ?type=, ?q= and a ?from=/?to= date range. */
+    private List<String> filteredActivity(Context ctx) {
+        String type = ctx.queryParam("type");
+        String q = ctx.queryParam("q");
+        String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+        LocalDate from = ctx.queryParam("from") == null ? null : date(ctx.queryParam("from"));
+        LocalDate to = ctx.queryParam("to") == null ? null : date(ctx.queryParam("to"));
+        return library.activity().stream().filter(line -> {
+            String[] p = line.split(" ", 3);
+            if (type != null && !type.isBlank() && (p.length < 2 || !p[1].equalsIgnoreCase(type))) {
+                return false;
+            }
+            if (!needle.isEmpty() && !line.toLowerCase(Locale.ROOT).contains(needle)) {
+                return false;
+            }
+            if (from != null || to != null) {
+                LocalDate day;
+                try {
+                    day = LocalDate.parse(p[0]);
+                } catch (java.time.format.DateTimeParseException e) {
+                    return false;
+                }
+                return (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to));
+            }
+            return true;
+        }).toList();
     }
 
     private AccountService accountsOrFail() {

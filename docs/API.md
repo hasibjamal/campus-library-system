@@ -128,7 +128,8 @@ When a book comes back (or a reservation is cancelled) the first waiting reader'
 | GET | `/api/stats` | dashboard numbers: books, available, members, borrowed, reserved, overdue, due soon, fines owed, room bookings today |
 | GET | `/api/stats/sections` | total and available books per top-level section |
 | GET | `/api/stats/popular?limit=5` | most borrowed books |
-| GET | `/api/activity` | loan event log |
+| GET | `/api/activity?type=&q=&from=&to=` | activity log (`date TYPE details`), filtered by event type, text and date range |
+| GET | `/api/export/activity.csv` | the same lines (same filters) as a CSV download |
 | GET | `/api/clock` · POST `/api/clock/advance` `{"days":7}` | simulated date for demos |
 
 Try it from a terminal:

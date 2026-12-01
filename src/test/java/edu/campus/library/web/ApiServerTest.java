@@ -465,4 +465,24 @@ class ApiServerTest {
         assertTrue(post("/api/settings/reset", null).has("\"loanDays\":14"));
         assertTrue(get("/api/activity").has("SETTINGS"));
     }
+
+    @Test
+    void activityCanBeFilteredAndExported() throws Exception {
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-2\"}");
+        post("/api/clock/advance", "{\"days\":3}");
+        post("/api/loans/" + loan + "/return", null);
+
+        Res borrowed = get("/api/activity?type=borrowed");
+        assertTrue(borrowed.has("BORROWED") && !borrowed.has("RETURNED"));
+        assertTrue(get("/api/activity?q=member=M-2").has("M-2") && !get("/api/activity?q=member=M-2").has("member=M-1"));
+        Res later = get("/api/activity?from=2026-09-02");
+        assertTrue(later.has("RETURNED") && !later.has("BORROWED"), later.body());
+        assertEquals("[]", get("/api/activity?to=2026-08-31").body());
+        assertEquals(400, get("/api/activity?from=yesterday").status());
+
+        Res csv = get("/api/export/activity.csv?type=returned");
+        assertTrue(csv.body().startsWith("date,type,details") && csv.has("2026-09-04,RETURNED,loan=" + loan), csv.body());
+    }
 }
