@@ -51,6 +51,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class ApiServer {
     /** Shown by /api/health; keep in step with pom.xml. */
     public static final String VERSION = "1.1.0";
+    private volatile String openApiJson;
 
     private final LibraryFacade library;
     private final String store;
@@ -107,6 +108,8 @@ public class ApiServer {
             h.put("uptimeSeconds", java.time.Duration.between(startedAt, java.time.Instant.now()).toSeconds());
             ctx.json(h);
         });
+
+        get("/api/openapi.json", ctx -> ctx.contentType("application/json").result(openApi()));
 
         // login
         post("/api/auth/login", this::login);
@@ -287,7 +290,8 @@ public class ApiServer {
     /** With login switched on, every API call except login and health needs a valid session. */
     private void protect() {
         app.before("/api/*", ctx -> {
-            if (auth == null || ctx.path().startsWith("/api/auth/") || ctx.path().equals("/api/health")) {
+            if (auth == null || ctx.path().startsWith("/api/auth/") || ctx.path().equals("/api/health")
+                    || ctx.path().equals("/api/openapi.json")) {
                 return;
             }
             auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
@@ -447,6 +451,22 @@ public class ApiServer {
                 in.date() == null || in.date().isBlank() ? library.today() : date(in.date()),
                 required(in.from(), "from"), required(in.to(), "to"), orDefault(in.purpose(), "study"));
         ctx.status(201).json(reservationView(r));
+    }
+
+    /** The OpenAPI description shipped in the jar, with the running version filled in. */
+    private String openApi() {
+        if (openApiJson == null) {
+            try (java.io.InputStream in = ApiServer.class.getResourceAsStream("/openapi.json")) {
+                if (in == null) {
+                    throw new NoSuchElementException("openapi.json is missing from the build");
+                }
+                String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                openApiJson = text.replaceFirst("\"version\": \"[^\"]*\"", "\"version\": \"" + VERSION + "\"");
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+        return openApiJson;
     }
 
     // ------------------------------------------------------------------ views

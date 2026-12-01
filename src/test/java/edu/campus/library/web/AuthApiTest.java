@@ -84,6 +84,7 @@ class AuthApiTest {
         assertEquals(401, call("GET", "/api/books", null, "forged-token", null).statusCode());
 
         assertEquals(200, call("GET", "/api/health", null, null, null).statusCode());
+        assertEquals(200, call("GET", "/api/openapi.json", null, null, null).statusCode(), "the API description is public");
         assertEquals(200, call("GET", "/", null, null, null).statusCode());
 
         String token = login();

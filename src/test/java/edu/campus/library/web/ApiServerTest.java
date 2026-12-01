@@ -381,4 +381,15 @@ class ApiServerTest {
         assertEquals(400, get("/api/reports?months=0").status());
         assertEquals(400, get("/api/reports?months=abc").status());
     }
+
+    @Test
+    void openApiDocumentListsEveryEndpoint() throws Exception {
+        Res doc = get("/api/openapi.json");
+        assertEquals(200, doc.status());
+        assertTrue(doc.has("\"openapi\": \"3.0.3\"") && doc.has("\"version\": \"" + ApiServer.VERSION + "\""));
+        for (String path : new String[] {"/api/books/{id}", "/api/holds", "/api/reports", "/api/loans/{id}/return",
+                "/api/reservations", "/api/members/{id}/payments", "/api/auth/login"}) {
+            assertTrue(doc.has("\"" + path + "\""), path);
+        }
+    }
 }
