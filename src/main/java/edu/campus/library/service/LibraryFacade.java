@@ -263,6 +263,27 @@ public class LibraryFacade {
         return rooms.reservationsOn(day);
     }
 
+    // ----- reports -----
+    /** Monthly figures for the last {@code months} calendar months, this month included. */
+    public LibraryReport report(int months) {
+        if (months < 1 || months > ReportBuilder.MAX_MONTHS) {
+            throw new IllegalArgumentException("months must be between 1 and " + ReportBuilder.MAX_MONTHS);
+        }
+        LocalDate today = date.today();
+        LocalDate from = java.time.YearMonth.from(today).minusMonths(months - 1L).atDay(1);
+        List<RoomReservation> bookings = new java.util.ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(today); d = d.plusDays(1)) {
+            bookings.addAll(rooms.reservationsOn(d));
+        }
+        return ReportBuilder.build(today, months, loans.all(), bookings, rooms.rooms(), id -> {
+            try {
+                return members.get(id).name();
+            } catch (java.util.NoSuchElementException e) {
+                return "(deleted member)";
+            }
+        });
+    }
+
     // ----- time (demo) -----
     public LocalDate today() {
         return date.today();
