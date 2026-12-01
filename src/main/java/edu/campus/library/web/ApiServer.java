@@ -44,11 +44,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * translates HTTP and JSON; every rule stays in the service and domain layers.
  */
 public class ApiServer {
+    /** Shown by /api/health; keep in step with pom.xml. */
+    public static final String VERSION = "1.1.0";
+
     private final LibraryFacade library;
     private final String store;
     private final Javalin app;
     /** The services are not thread-safe; one request at a time is plenty for a campus desk. */
     private final ReentrantLock lock = new ReentrantLock();
+    private final java.time.Instant startedAt = java.time.Instant.now();
 
     public ApiServer(LibraryFacade library, String store) {
         this.library = library;
@@ -77,7 +81,16 @@ public class ApiServer {
     // ------------------------------------------------------------------ routes
 
     private void routes() {
-        get("/api/health", ctx -> ctx.json(Map.of("status", "ok", "store", store, "today", library.today().toString())));
+        get("/api/health", ctx -> {
+            Map<String, Object> h = new LinkedHashMap<>();
+            h.put("status", "ok");
+            h.put("store", store);
+            h.put("today", library.today().toString());
+            h.put("version", VERSION);
+            h.put("startedAt", startedAt.toString());
+            h.put("uptimeSeconds", java.time.Duration.between(startedAt, java.time.Instant.now()).toSeconds());
+            ctx.json(h);
+        });
 
         get("/api/stats", this::stats);
         get("/api/stats/popular", ctx -> {

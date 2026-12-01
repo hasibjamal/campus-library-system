@@ -74,6 +74,7 @@ class ApiServerTest {
         assertEquals(200, get("/app.js").status());
         assertEquals(200, get("/styles.css").status());
         Res health = get("/api/health");
+        assertTrue(health.has("\"version\":\"" + ApiServer.VERSION + "\"") && health.has("\"uptimeSeconds\":") && health.has("\"startedAt\":"));
         assertTrue(health.has("\"status\":\"ok\"") && health.has("\"store\":\"memory\"") && health.has("2026-09-01"));
     }
 
