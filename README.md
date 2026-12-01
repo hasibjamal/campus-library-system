@@ -31,6 +31,8 @@ mvn -q compile exec:java -Dexec.args=--web        # then open http://localhost:7
 ```
 
 In VS Code: Run and Debug → **Website (SQLite) - http://localhost:7070** → F5, then open the address in a browser.
+
+**Sign in** as `librarian` with password `library123`. For a real deployment set your own password first: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
 API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-website-javalin-sqlite.md).
 
 | Committee checklist | Where |
