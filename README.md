@@ -21,6 +21,10 @@ Members can also **book study rooms** (08:00–22:00, max 3 hours, no double boo
 | ![Loans](docs/screenshots/loans.png) | ![Study rooms](docs/screenshots/rooms.png) |
 | **Member details** | **Dark mode** |
 | ![Member details](docs/screenshots/member-details.png) | ![Dark mode](docs/screenshots/dashboard-dark.png) |
+| **Reports** | **Waitlist** |
+| ![Reports](docs/screenshots/reports.png) | ![Waitlist](docs/screenshots/waitlist.png) |
+| **API reference** | |
+| ![API reference](docs/screenshots/api-reference.png) | |
 
 <img src="docs/screenshots/mobile.png" alt="Phone layout" width="260" align="right">
 
@@ -47,22 +51,28 @@ API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-we
 
 | Committee checklist | Where |
 |---|---|
-| Working website | `http://localhost:7070` — Dashboard, Catalogue, Members, Loans, Study rooms, Activity; light and dark mode; works on phones |
+| Working website | `http://localhost:7070` — sign-in, Dashboard, Catalogue (covers, waitlist), Members, Loans, Study rooms, Reports, Activity; light and dark mode; works on phones |
 | Frontend code | `src/main/resources/public/` (`index.html`, `app.js`, `styles.css`) |
 | Backend code | `src/main/java/edu/campus/library/` (`web`, `service`, `domain`, `infra`) |
-| API endpoints | `docs/API.md` — tested over HTTP in `ApiServerTest`; website flows tested in `web-tests/` |
+| API endpoints | `docs/API.md`, OpenAPI file `/api/openapi.json`, reference page `/api-docs.html` — tested over HTTP in `ApiServerTest` and `AuthApiTest`; website flows tested in `web-tests/` |
 | Connected database | SQLite via JDBC: `infra/persistence/sqlite/`, file `data/library.db` |
 | CRUD | books and members: create, list, edit, delete; loans and reservations: create, read, update state, delete |
 | Live demo | see "Website demo" below |
+| Deployment | `Dockerfile` + `docker-compose.yml`; CI builds the image and checks it answers |
 
-### Website demo (about 6 minutes)
+### Website demo (about 8 minutes)
+0. **Sign in** as `librarian` (wrong password first, to show the error).
 1. **Dashboard**: live numbers, *Needs attention*, today's room bookings, books-by-section chart, most borrowed books. Press **?** to show the keyboard shortcuts; toggle **dark mode**.
 2. **Catalogue**: search, filter by section and availability, **sort** by title or year, page through the results; **Add book**, **Edit**, **Delete**; **Export** the catalogue as CSV.
 3. **Members**: search, register, edit; click a name to see the **loan history**; **Deactivate** a member and show that lending is refused.
 4. **Lend** a book from its card, **Renew** it, press **+7d** a few times and run the **Overdue scan** (notices print in the server console; the row turns red), then **Return** → fine → **Receipt** → Print.
 5. **Members**: the fine shows; **Pay** it.
 6. **Study rooms**: a student is refused the staff-only room; book Study Room A; click the booking to cancel; **Undo** straight from the message.
-7. Stop and restart the server: everything is still there (SQLite).
+7. **Waitlist**: on a book that is out, open **Waitlist** and add two members. Return the book → the first one gets a "ready" notice (server console), lending it to anyone else is refused, lending it to them works.
+8. **Catalogue**: edit a book, add a description and a cover address; click the title to open its details.
+9. **Members / Loans**: click column headers to sort; page through long lists.
+10. **Reports**: switch between 3, 6 and 12 months. Then open **API reference** in the sidebar and press *Try it* on `/api/reports`.
+11. Stop and restart the server: everything is still there (SQLite).
 
 ## How to run (console)
 
