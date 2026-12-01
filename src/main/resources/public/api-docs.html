@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API reference · Campus Library</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    body { overflow: auto; }
+    .docs { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+    .docs-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+    .docs-head h1 { margin: 0; font-size: 26px; }
+    .docs-intro { color: var(--muted); max-width: 760px; margin: 0 0 20px; }
+    .docs-tools { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 2; }
+    .docs-tools .search { flex: 1; min-width: 240px; }
+    .docs-tools .search input { border: none; background: none; outline: none; width: 100%; height: 100%; }
+    .tag-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag-chips button { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+    .tag-chips button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .group h2 { font-size: 17px; margin: 28px 0 10px; }
+    .op { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+    .op summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
+    .op summary::-webkit-details-marker { display: none; }
+    .op summary:hover { background: var(--surface-2); }
+    .verb { font: 700 11px/1 ui-monospace, Menlo, Consolas, monospace; padding: 6px 0; width: 62px; text-align: center; border-radius: 6px; color: #fff; flex: none; }
+    .verb.get { background: #2563EB; } .verb.post { background: #059669; } .verb.put { background: #D97706; } .verb.delete { background: #DC2626; }
+    .op-path { font: 600 13px ui-monospace, Menlo, Consolas, monospace; }
+    .op-sum { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lock { color: var(--muted); font-size: 12px; }
+    .op-body { padding: 4px 18px 16px; border-top: 1px solid var(--border); }
+    .op-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+    .op-body table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .op-body td, .op-body th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .op-body code, .schema { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+    .schema { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; white-space: pre; overflow: auto; margin: 0; }
+    .code { display: inline-block; min-width: 38px; font-weight: 700; }
+    .code.c2 { color: var(--ok); } .code.c4 { color: var(--bad); }
+    .try-out { margin-top: 10px; max-height: 320px; }
+    .empty-docs { color: var(--muted); padding: 40px 0; text-align: center; }
+  </style>
+</head>
+<body>
+<main class="docs">
+  <div class="docs-head">
+    <h1>Campus Library API</h1>
+    <span class="badge primary" id="api-version"></span>
+    <span class="grow"></span>
+    <a class="btn small" href="/api/openapi.json" download="campus-library-openapi.json">Download OpenAPI file</a>
+    <a class="btn small primary" href="/">Back to the library</a>
+  </div>
+  <p class="docs-intro" id="api-intro"></p>
+  <div class="docs-tools">
+    <label class="search"><input id="filter" type="search" placeholder="Filter by path or description" aria-label="Filter endpoints"></label>
+    <div class="tag-chips" id="tags" role="group" aria-label="Sections"></div>
+  </div>
+  <div id="ops"><p class="empty-docs">Loading…</p></div>
+</main>
+<script>
+'use strict';
+try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; } catch (e) { /* storage unavailable */ }
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let spec = null, tag = '';
+
+/** Short readable form of a JSON schema, e.g. { id: string, year: integer }. */
+function shape(s, depth = 0) {
+  if (!s) return 'any';
+  if (s.$ref) return shape(spec.components.schemas[s.$ref.split('/').pop()], depth);
+  if (s.type === 'array') return shape(s.items, depth) + '[]';
+  if (s.type === 'object' && s.properties) {
+    if (depth > 2) return '{…}';
+    const pad = '  '.repeat(depth + 1);
+    const req = new Set(s.required || []);
+    return '{\n' + Object.entries(s.properties).map(([k, v]) =>
+      `${pad}${k}${s.required && !req.has(k) ? '?' : ''}: ${shape(v, depth + 1)}${v.enum ? '  // ' + v.enum.join(' | ') : v.description ? '  // ' + v.description : ''}`).join(',\n')
+      + '\n' + '  '.repeat(depth) + '}';
+  }
+  return (s.type || 'any') + (s.format ? ` (${s.format})` : '');
+}
+
+function operations() {
+  const list = [];
+  Object.entries(spec.paths).forEach(([path, methods]) => Object.entries(methods).forEach(([verb, op]) =>
+    list.push({ path, verb, op, tag: (op.tags || ['Other'])[0], open: Array.isArray(op.security) && op.security.length === 0 })));
+  return list;
+}
+
+function render() {
+  const q = document.getElementById('filter').value.trim().toLowerCase();
+  const ops = operations().filter(o => (!tag || o.tag === tag) &&
+    (!q || (o.path + ' ' + o.verb + ' ' + (o.op.summary || '')).toLowerCase().includes(q)));
+  const groups = [...new Set(spec.tags.map(t => t.name))].filter(t => ops.some(o => o.tag === t));
+  document.getElementById('ops').innerHTML = groups.length ? groups.map(g => `
+    <section class="group"><h2>${esc(g)}</h2>${ops.filter(o => o.tag === g).map(o => opHtml(o)).join('')}</section>`).join('')
+    : '<p class="empty-docs">No endpoint matches.</p>';
+}
+
+function opHtml({ path, verb, op, open }) {
+  const params = op.parameters || [];
+  const body = op.requestBody && Object.entries(op.requestBody.content)[0];
+  const canTry = verb === 'get' && !path.includes('{') && !path.endsWith('.csv');
+  return `<details class="op" data-path="${esc(path)}" data-verb="${verb}">
+    <summary><span class="verb ${verb}">${verb.toUpperCase()}</span><span class="op-path">${esc(path)}</span>
+      <span class="op-sum">${esc(op.summary)}</span>${open ? '' : '<span class="lock" title="Needs a signed-in librarian">sign-in</span>'}</summary>
+    <div class="op-body">
+      ${op.description ? `<p>${esc(op.description)}</p>` : ''}
+      ${params.length ? `<h3>Parameters</h3><table><tr><th>Name</th><th>In</th><th>Type</th><th>Description</th></tr>${params.map(p =>
+        `<tr><td><code>${esc(p.name)}</code>${p.required ? ' *' : ''}</td><td>${esc(p.in)}</td><td><code>${esc(shape(p.schema))}</code></td><td>${esc(p.description || '')}</td></tr>`).join('')}</table>` : ''}
+      ${body ? `<h3>Request body · ${esc(body[0])}</h3><pre class="schema">${esc(shape(body[1].schema))}</pre>` : ''}
+      <h3>Responses</h3><table>${Object.entries(op.responses).map(([code, r]) => {
+        const c = r.content && Object.entries(r.content)[0];
+        return `<tr><td><span class="code c${code[0]}">${esc(code)}</span></td><td>${esc(r.description)}</td><td>${c ? `<code>${esc(c[0] === 'application/json' ? shape(c[1].schema).replace(/\s+/g, ' ') : c[0])}</code>` : ''}</td></tr>`;
+      }).join('')}</table>
+      ${canTry ? `<button class="btn small" data-try="${esc(path)}">Try it</button><pre class="schema try-out" hidden></pre>` : ''}
+    </div></details>`;
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-try]');
+  if (b) {
+    const out = b.nextElementSibling;
+    out.hidden = false;
+    out.textContent = 'Loading…';
+    try {
+      const res = await fetch(b.dataset.try, { credentials: 'same-origin' });
+      const text = await res.text();
+      let pretty = text;
+      try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (ex) { /* not JSON */ }
+      out.textContent = `HTTP ${res.status}\n\n${pretty}`;
+    } catch (ex) {
+      out.textContent = 'Request failed: ' + ex.message;
+    }
+    return;
+  }
+  const t = e.target.closest('#tags button');
+  if (t) {
+    tag = t.dataset.tag;
+    document.querySelectorAll('#tags button').forEach(x => x.classList.toggle('on', x === t));
+    render();
+  }
+});
+document.getElementById('filter').addEventListener('input', render);
+
+fetch('/api/openapi.json').then(r => r.json()).then(s => {
+  spec = s;
+  document.getElementById('api-version').textContent = 'v' + s.info.version;
+  document.getElementById('api-intro').textContent = s.info.description;
+  document.getElementById('tags').innerHTML = '<button data-tag="" class="on">All</button>'
+    + s.tags.map(t => `<button data-tag="${esc(t.name)}">${esc(t.name)}</button>`).join('');
+  render();
+}).catch(e => { document.getElementById('ops').innerHTML = `<p class="empty-docs">Cannot load the API description: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

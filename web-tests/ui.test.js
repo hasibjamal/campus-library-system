@@ -452,6 +452,26 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
   check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
 
+  // API reference page
+  const docsHtml = fs.readFileSync(PUB + 'api-docs.html', 'utf8');
+  const openapi = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'resources', 'openapi.json'), 'utf8'));
+  const docs = new JSDOM(docsHtml.replace(/<link[^>]+>/g, ''), { runScripts: 'dangerously', url: 'http://localhost:7070/api-docs.html',
+    beforeParse(win) { win.fetch = async (u) => ({ status: 200, json: async () => openapi, text: async () => JSON.stringify({ ok: true, url: u }) }); } });
+  await tick(); await tick();
+  const d$ = s2 => docs.window.document.querySelector(s2), d$$ = s2 => [...docs.window.document.querySelectorAll(s2)];
+  const totalOps = Object.values(openapi.paths).reduce((a, m) => a + Object.keys(m).length, 0);
+  check('docs list every operation', d$$('details.op').length === totalOps && totalOps >= 48);
+  check('docs show version', d$('#api-version').textContent === 'v' + openapi.info.version);
+  d$('#filter').value = 'hold'; d$('#filter').dispatchEvent(new docs.window.Event('input'));
+  check('docs filter', d$$('details.op').length === 3 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
+  d$('#filter').value = ''; d$('#filter').dispatchEvent(new docs.window.Event('input'));
+  d$('#tags [data-tag="Loans"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
+  check('docs tag chip', d$$('section.group').length === 1 && d$('section.group h2').textContent === 'Loans');
+  check('docs request body shape', d$('details[data-path="/api/loans"][data-verb="post"] .schema').textContent.includes('memberId: string'));
+  d$('#tags [data-tag="Reports"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
+  d$('[data-try="/api/reports"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true })); await tick();
+  check('docs try it', d$('.try-out').textContent.startsWith('HTTP 200'));
+
   check('no script errors ' + JSON.stringify(errors), errors.length === 0);
   console.log(results.join('\n'));
   const failed = results.filter(r => r.startsWith('FAIL')).length;
