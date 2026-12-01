@@ -52,6 +52,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .right { text-align: right; }
 .grow { flex: 1; }
 [hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #818CF8; outline-offset: 2px; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }

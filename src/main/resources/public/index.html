@@ -24,7 +24,7 @@
         <div class="brand-sub">Books · Loans · Rooms</div>
       </div>
     </div>
-    <nav class="nav" id="nav">
+    <nav class="nav" id="nav" aria-label="Main">
       <button data-view="dashboard" class="active"><span data-icon="grid"></span>Dashboard</button>
       <button data-view="books"><span data-icon="book"></span>Catalogue</button>
       <button data-view="members"><span data-icon="users"></span>Members</button>
@@ -46,7 +46,7 @@
       <div class="topbar-actions">
         <label class="search">
           <span data-icon="search"></span>
-          <input id="global-search" type="search" placeholder="Search books…" autocomplete="off">
+          <input id="global-search" type="search" placeholder="Search books…" autocomplete="off" aria-label="Search books">
         </label>
         <div class="date-chip" title="Simulated date for demos">
           <span data-icon="clock"></span><b id="today">…</b>
@@ -96,8 +96,8 @@
       <!-- BOOKS -->
       <section class="view" id="view-books">
         <div class="toolbar">
-          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section"></label>
-          <select id="book-section"><option value="">All sections</option></select>
+          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section" aria-label="Filter books"></label>
+          <select id="book-section" aria-label="Section"><option value="">All sections</option></select>
           <select id="book-sort" title="Sort books">
             <option value="">Catalogue order</option>
             <option value="title">Title A–Z</option>
@@ -123,7 +123,7 @@
       <!-- MEMBERS -->
       <section class="view" id="view-members">
         <div class="toolbar">
-          <label class="search grow"><span data-icon="search"></span><input id="member-search" type="search" placeholder="Name, e-mail or ID"></label>
+          <label class="search grow"><span data-icon="search"></span><input id="member-search" type="search" placeholder="Name, e-mail or ID" aria-label="Filter members"></label>
           <div class="segmented" id="member-type">
             <button data-filter="" class="on">All</button><button data-filter="STUDENT">Students</button><button data-filter="STAFF">Staff</button>
           </div>
@@ -140,7 +140,7 @@
       <!-- LOANS -->
       <section class="view" id="view-loans">
         <div class="toolbar">
-          <label class="search"><span data-icon="search"></span><input id="loan-search" type="search" placeholder="Book, member or loan ID"></label>
+          <label class="search"><span data-icon="search"></span><input id="loan-search" type="search" placeholder="Book, member or loan ID" aria-label="Filter loans"></label>
           <div class="segmented" id="loan-state"></div>
           <span class="grow"></span>
           <a class="btn" href="/api/export/loans.csv" download id="export-loans"><span data-icon="download"></span>Export</a>
@@ -160,7 +160,7 @@
         <div class="toolbar">
           <div class="date-nav">
             <button class="icon-btn" id="day-prev" title="Previous day"><span data-icon="chev-left"></span></button>
-            <input type="date" id="room-date">
+            <input type="date" id="room-date" aria-label="Schedule date">
             <button class="icon-btn" id="day-next" title="Next day"><span data-icon="chev-right"></span></button>
             <button class="btn small" id="day-today">Today</button>
           </div>

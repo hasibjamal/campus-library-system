@@ -106,6 +106,7 @@ const emptyState = (iconName, text) => `<div class="empty">${icon(iconName)}${es
 
 // ------------------------------------------------------------------ modal
 const modal = { onSubmit: null };
+let lastFocus = null;
 function openModal({ title, fields = [], submit = 'Save', danger = false, text = '', html = '', onSubmit }) {
   $('#modal-title').textContent = title;
   const body = (text ? `<p class="confirm-text">${esc(text)}</p>` : '') + html + fields.map(fieldHtml).join('');
@@ -114,6 +115,7 @@ function openModal({ title, fields = [], submit = 'Save', danger = false, text =
   btn.textContent = submit;
   btn.className = 'btn ' + (danger ? 'danger' : 'primary');
   modal.onSubmit = onSubmit;
+  if ($('#modal').hidden) lastFocus = document.activeElement;
   btn.hidden = !onSubmit;
   $('#modal-form [data-close].btn').textContent = onSubmit ? 'Cancel' : 'Close';
   $('#modal').hidden = false;
@@ -123,6 +125,7 @@ function openModal({ title, fields = [], submit = 'Save', danger = false, text =
 function closeModal() {
   $('#modal').hidden = true;
   modal.onSubmit = null;
+  if (lastFocus && lastFocus.focus) lastFocus.focus();   // return focus to the button that opened the dialog
 }
 function fieldHtml(f) {
   if (f.row) return `<div class="field-row">${f.row.map(fieldHtml).join('')}</div>`;
@@ -174,7 +177,18 @@ $('#modal-form').addEventListener('submit', async (e) => {
 });
 $$('[data-close]').forEach(b => b.addEventListener('click', closeModal));
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+document.addEventListener('keydown', (e) => {
+  if ($('#modal').hidden) return;
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key === 'Tab') {   // keep keyboard focus inside the open dialog
+    const items = $$('#modal button:not([disabled]):not([hidden]), #modal input:not([disabled]), #modal select:not([disabled]), #modal textarea:not([disabled]), #modal a[href]')
+      .filter(el => el.offsetParent !== null || el === document.activeElement || !('offsetParent' in el));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
 const confirmDialog = (title, text, label, run) =>
   openModal({ title, text, submit: label, danger: true, onSubmit: run });
 
@@ -192,7 +206,10 @@ const TITLES = {
 function setView(name) {
   state.view = name;
   savePrefs();
-  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  $$('#nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === name);
+    if (b.dataset.view === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   const [t, s] = TITLES[name];
   $('#page-title').textContent = t;
