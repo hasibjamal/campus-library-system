@@ -35,21 +35,21 @@ API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-we
 
 | Committee checklist | Where |
 |---|---|
-| Working website | `http://localhost:7070` — Dashboard, Catalogue, Members, Loans, Study rooms, Activity; light and dark mode |
+| Working website | `http://localhost:7070` — Dashboard, Catalogue, Members, Loans, Study rooms, Activity; light and dark mode; works on phones |
 | Frontend code | `src/main/resources/public/` (`index.html`, `app.js`, `styles.css`) |
 | Backend code | `src/main/java/edu/campus/library/` (`web`, `service`, `domain`, `infra`) |
-| API endpoints | `docs/API.md` — tested over HTTP in `ApiServerTest` |
+| API endpoints | `docs/API.md` — tested over HTTP in `ApiServerTest`; website flows tested in `web-tests/` |
 | Connected database | SQLite via JDBC: `infra/persistence/sqlite/`, file `data/library.db` |
 | CRUD | books and members: create, list, edit, delete; loans and reservations: create, read, update state, delete |
 | Live demo | see "Website demo" below |
 
-### Website demo (about 5 minutes)
-1. **Dashboard**: live numbers (books, available, on loan, overdue, members, fines), items that need attention, today's room bookings, recent activity. Toggle **dark mode** (top right).
-2. **Catalogue**: search; filter by section and availability; **Add book** under `Art/Painting`; **Edit** it; **Delete** it (a confirmation pop-up opens first).
-3. **Members**: **Register member**; edit the e-mail; filter students/staff.
-4. **Lend** a book from its card; in **Loans** click **Renew**, then press **+7d** three times and **Overdue scan** (notices print in the server console); **Return** → fine.
+### Website demo (about 6 minutes)
+1. **Dashboard**: live numbers, *Needs attention*, today's room bookings, books-by-section chart, most borrowed books. Press **?** to show the keyboard shortcuts; toggle **dark mode**.
+2. **Catalogue**: search, filter by section and availability, **sort** by title or year, page through the results; **Add book**, **Edit**, **Delete**; **Export** the catalogue as CSV.
+3. **Members**: search, register, edit; click a name to see the **loan history**; **Deactivate** a member and show that lending is refused.
+4. **Lend** a book from its card, **Renew** it, press **+7d** a few times and run the **Overdue scan** (notices print in the server console; the row turns red), then **Return** → fine → **Receipt** → Print.
 5. **Members**: the fine shows; **Pay** it.
-6. **Study rooms**: **Book a room** — the staff-only room is refused for a student; book Study Room A; click the booking on the timeline to cancel; **Undo last**.
+6. **Study rooms**: a student is refused the staff-only room; book Study Room A; click the booking to cancel; **Undo** straight from the message.
 7. Stop and restart the server: everything is still there (SQLite).
 
 ## How to run (console)
