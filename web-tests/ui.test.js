@@ -26,6 +26,8 @@ const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
+const accounts = [{ username: 'librarian', role: 'LIBRARIAN', memberId: null, createdOn: '2026-08-01' },
+  { username: 'aigerim', role: 'MEMBER', memberId: 'M-1', createdOn: '2026-08-20' }];
 let signedIn = true, passwordChanges = 0, who = 'librarian';
 const reportCalls = [];
 function handle(method, path, body) {
@@ -73,6 +75,12 @@ function handle(method, path, body) {
       busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
       topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
   }
+  if (p === '/api/accounts' && method === 'GET') return json(200, accounts);
+  if (p === '/api/accounts' && method === 'POST') {
+    if ((body.password || '').length < 8) return json(400, { error: 'Password must be at least 8 characters' });
+    const a = { username: body.username, role: 'LIBRARIAN', memberId: null, createdOn: today }; accounts.push(a); return json(201, a);
+  }
+  if ((m0 = p.match(/^\/api\/accounts\/(.+)$/)) && method === 'DELETE') { accounts.splice(accounts.findIndex(a => a.username === m0[1]), 1); return json(204, null); }
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -460,6 +468,17 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#report-months [data-months="3"]')); await tick(); await tick();
   check('period switch', reportCalls[reportCalls.length - 1] === 3 && $$('#report-loans .column').length === 3 && $('#report-months [data-months="3"]').classList.contains('on'));
   check('period label', $('#report-period').textContent.startsWith('2026-07-01'));
+
+  // staff accounts
+  click($('#nav [data-view="accounts"]')); await tick(); await tick();
+  check('accounts page lists logins', $$('#account-rows tr').length === 2 && $('#account-rows').textContent.includes('Member') && $('#account-rows').textContent.includes('you'));
+  click($('#open-add-librarian'));
+  setField('username', 'dana'); setField('password', 'short'); submitModal(); await tick();
+  check('librarian password rule shown', $('#modal-error').textContent.includes('8 characters'));
+  setField('password', 'desk-shift-2'); submitModal(); await tick(); await tick();
+  check('librarian added', lastToast().includes('dana created') && $$('#account-rows tr').length === 3);
+  click($('#account-rows [data-remove-account="dana"]')); submitModal(); await tick(); await tick();
+  check('account removed', lastToast().includes('Removed dana') && $$('#account-rows tr').length === 2);
 
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);

@@ -206,6 +206,7 @@ const TITLES = {
   loans: ['Loans', 'Reservations, borrowed books, returns and fines'],
   rooms: ['Study rooms', 'Daily schedule and bookings'],
   reports: ['Reports', 'Lending, fines and room use month by month'],
+  accounts: ['Accounts', 'Who can sign in to the website'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -220,6 +221,7 @@ function setView(name) {
   $('#page-title').textContent = t;
   $('#page-sub').textContent = s;
   if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
+  if (name === 'accounts' && state.today) loadAccounts();
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 document.addEventListener('click', (e) => {
@@ -280,7 +282,47 @@ async function refresh() {
   $('#nav-overdue').hidden = !overdue;
   $('#nav-overdue').textContent = overdue;
   if (state.view === 'reports') await loadReport();
+  if (state.view === 'accounts') await loadAccounts();
 }
+
+// ------------------------------------------------------------------ accounts
+async function loadAccounts() {
+  let list;
+  try {
+    list = await api('GET', '/api/accounts');
+  } catch (ex) {
+    $('#account-rows').innerHTML = `<tr><td colspan="5">${emptyState('lock', ex.message)}</td></tr>`;
+    return;
+  }
+  const me = $('#user-name').textContent;
+  $('#account-rows').innerHTML = list.map(a => `<tr>
+    <td><div class="person"><div class="avatar" style="background:${gradient(a.username)}">${esc(a.username[0].toUpperCase())}</div>
+      <div><b>${esc(a.username)}</b>${a.username === me ? ' <span class="badge mute">you</span>' : ''}</div></div></td>
+    <td><span class="badge ${a.role === 'LIBRARIAN' ? 'primary' : 'info'}">${a.role === 'LIBRARIAN' ? 'Librarian' : 'Member'}</span></td>
+    <td>${a.memberId ? `${esc(memberName(a.memberId))} <span class="sub">${esc(a.memberId)}</span>` : '<span class="muted">—</span>'}</td>
+    <td>${esc(a.createdOn)}</td>
+    <td><div class="actions"><button class="btn small danger" data-remove-account="${esc(a.username)}">${icon('trash')}Remove</button></div></td>
+  </tr>`).join('');
+}
+$('#open-add-librarian').addEventListener('click', () => openModal({
+  title: 'Add a librarian', submit: 'Create account',
+  fields: [
+    { name: 'username', label: 'Username', required: true, hint: '3-30 letters, digits, dots, dashes or underscores.' },
+    { name: 'password', label: 'First password', type: 'password', required: true, hint: 'At least 8 characters. They can change it after signing in.' },
+  ],
+  onSubmit: async (d) => {
+    const a = await api('POST', '/api/accounts', d);
+    await loadAccounts();
+    return `Librarian account ${a.username} created`;
+  },
+}));
+$('#account-rows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove-account]');
+  if (!b) return;
+  const name = b.dataset.removeAccount;
+  confirmDialog('Remove account?', `${name} will no longer be able to sign in. Their loans and history stay.`, 'Remove',
+    async () => { await api('DELETE', '/api/accounts/' + encodeURIComponent(name)); await loadAccounts(); return 'Removed ' + name; });
+});
 
 // ------------------------------------------------------------------ reports
 state.reportMonths = 6;

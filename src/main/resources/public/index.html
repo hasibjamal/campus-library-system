@@ -60,6 +60,7 @@
       <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
       <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
       <button data-view="reports"><span data-icon="chart"></span>Reports</button>
+      <button data-view="accounts"><span data-icon="lock"></span>Accounts</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
       <a class="nav-link" href="/api-docs.html" target="_blank" rel="noopener"><span data-icon="code"></span>API reference</a>
     </nav>
@@ -225,6 +226,20 @@
       </section>
 
       <!-- ACTIVITY -->
+      <!-- ACCOUNTS -->
+      <section class="view" id="view-accounts">
+        <div class="toolbar">
+          <p class="muted grow">Librarians run the desk. Members create their own account from the sign-in page with their member ID and e-mail.</p>
+          <button class="btn primary" id="open-add-librarian"><span data-icon="user-plus"></span>Add librarian</button>
+        </div>
+        <div class="card flush">
+          <table class="table">
+            <thead><tr><th>Username</th><th>Role</th><th>Member</th><th>Created</th><th class="right">Actions</th></tr></thead>
+            <tbody id="account-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- REPORTS -->
       <section class="view" id="view-reports">
         <div class="toolbar">
