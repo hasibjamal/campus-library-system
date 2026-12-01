@@ -305,6 +305,25 @@ public class LibraryFacade {
         return rooms.reservationsOn(day);
     }
 
+    public static final int MAX_RANGE_DAYS = 31;
+
+    /** Bookings from {@code from} to {@code to}, both included, ordered by day and start hour. */
+    public List<RoomReservation> reservationsBetween(LocalDate from, LocalDate to) {
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException("to must not be before from");
+        }
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) >= MAX_RANGE_DAYS) {
+            throw new IllegalArgumentException("Ask for at most " + MAX_RANGE_DAYS + " days at a time");
+        }
+        List<RoomReservation> all = new java.util.ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            rooms.reservationsOn(d).stream()
+                    .sorted(java.util.Comparator.comparingInt(RoomReservation::startHour))
+                    .forEach(all::add);
+        }
+        return all;
+    }
+
     // ----- reports -----
     /** Monthly figures for the last {@code months} calendar months, this month included. */
     public LibraryReport report(int months) {

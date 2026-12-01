@@ -357,6 +357,13 @@ public class ApiServer {
         // rooms and reservations (create, read, delete, undo)
         get("/api/rooms", ctx -> ctx.json(library.rooms()));
         get("/api/reservations", ctx -> {
+            String from = ctx.queryParam("from");
+            if (from != null) {
+                LocalDate start = date(from);
+                LocalDate end = date(orDefault(ctx.queryParam("to"), start.plusDays(6).toString()));
+                ctx.json(library.reservationsBetween(start, end).stream().map(this::reservationView).toList());
+                return;
+            }
             LocalDate day = date(orDefault(ctx.queryParam("date"), library.today().toString()));
             ctx.json(library.reservationsOn(day).stream().map(this::reservationView).toList());
         });

@@ -3057,6 +3057,26 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "First day of a range (yyyy-MM-dd); replaces date",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Last day of the range, default from + 6 days, at most 31 days",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
           }
         ]
       },

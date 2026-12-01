@@ -428,4 +428,18 @@ class ApiServerTest {
         assertEquals(409, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"isbn\":\"9780201485677\"}").status());
         assertEquals(404, get("/api/books/isbn/9780306406157").status());
     }
+
+    @Test
+    void bookingsForAWeek() throws Exception {
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"date\":\"2026-09-03\",\"from\":14,\"to\":16}");
+        post("/api/reservations", "{\"memberId\":\"M-2\",\"roomId\":\"RM-2\",\"date\":\"2026-09-03\",\"from\":9,\"to\":10}");
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"date\":\"2026-09-12\",\"from\":9,\"to\":10}");
+        Res week = get("/api/reservations?from=2026-08-31");
+        assertEquals(200, week.status());
+        assertTrue(week.has("2026-09-03") && !week.has("2026-09-12"), "seven days by default");
+        assertTrue(week.body().indexOf("\"startHour\":9") < week.body().indexOf("\"startHour\":14"), "earliest first");
+        assertTrue(get("/api/reservations?from=2026-09-01&to=2026-09-30").has("2026-09-12"));
+        assertEquals(400, get("/api/reservations?from=2026-09-10&to=2026-09-01").status());
+        assertEquals(400, get("/api/reservations?from=2026-09-01&to=2026-12-01").status());
+    }
 }

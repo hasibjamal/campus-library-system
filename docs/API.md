@@ -108,6 +108,7 @@ When a book comes back (or a reservation is cancelled) the first waiting reader'
 |---|---|---|---|
 | GET | `/api/rooms` | – | |
 | GET | `/api/reservations?date=` | – | default today |
+| GET | `/api/reservations?from=&to=` | – | a range of days (default a week, at most 31 days), ordered by day and hour |
 | POST | `/api/reservations` | `{"memberId":"M-1","roomId":"RM-1","date":"2026-12-01","from":10,"to":12,"purpose":"…"}` | Builder + Proxy + Command |
 | DELETE | `/api/reservations/{id}` | – | undoable |
 | POST | `/api/undo` | – | undo last booking/cancellation |
