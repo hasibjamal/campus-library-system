@@ -159,6 +159,22 @@ public class ApiServer {
             ctx.json(Map.of("changed", true, "token", token));
         });
 
+        // member self-service: everything a member account may see is under /api/me
+        get("/api/me", ctx -> {
+            String memberId = myMemberId(ctx);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("member", memberView(library.member(memberId)));
+            out.put("loans", library.loans().stream().filter(l -> l.memberId().equals(memberId))
+                    .sorted(Comparator.comparing(Loan::createdOn).reversed()).map(this::loanView).toList());
+            out.put("holds", library.waitlistOf(memberId).stream().map(this::holdView).toList());
+            out.put("today", library.today().toString());
+            ctx.json(out);
+        });
+        get("/api/me/books", ctx -> {
+            myMemberId(ctx);
+            listBooks(ctx);
+        });
+
         // staff accounts (librarians only, see protect())
         get("/api/accounts", ctx -> ctx.json(accountsOrFail().all().stream().map(ApiServer::accountView).toList()));
         post("/api/accounts", ctx -> {
@@ -343,6 +359,18 @@ public class ApiServer {
                 throw new SecurityException("This part of the library is for librarians");
             }
         });
+    }
+
+    /** The member behind a member session; librarians and servers without login have none. */
+    private static String myMemberId(Context ctx) {
+        AuthService.Principal who = ctx.attribute("who");
+        if (who == null) {
+            throw new NotLoggedInException("Sign in with a member account to see your own loans");
+        }
+        if (who.memberId() == null) {
+            throw new IllegalArgumentException("This is a librarian account; /api/me is for member accounts");
+        }
+        return who.memberId();
     }
 
     private AccountService accountsOrFail() {
