@@ -335,7 +335,8 @@ $$('[data-quick]').forEach(b => b.addEventListener('click', () => ({
 
 function renderActivity(lines, el) {
   const kinds = { RESERVED: ['calendar', 'tone-info'], BORROWED: ['swap', 'tone-primary'], RENEWED: ['refresh', 'tone-primary'],
-    RETURNED: ['check', 'tone-ok'], OVERDUE: ['alert', 'tone-bad'], FINE_CHARGED: ['coin', 'tone-warn'] };
+    RETURNED: ['check', 'tone-ok'], OVERDUE: ['alert', 'tone-bad'], FINE_CHARGED: ['coin', 'tone-warn'],
+    CANCELLED: ['x', 'tone-mute'], WAITLIST: ['users', 'tone-info'], UNWAITLIST: ['users', 'tone-mute'] };
   el.innerHTML = lines.length ? lines.slice().reverse().map(line => {
     const [date, type, ...rest] = line.split(' ');
     const [ic, tone] = kinds[type] || ['pulse', 'tone-info'];
@@ -391,7 +392,7 @@ function renderBooks() {
         <div class="book-title">${esc(b.title)}</div>
         <div class="book-meta">${esc(b.author)} · ${b.year} · <span class="muted">${esc(b.id)}</span></div>
         <div class="book-foot">
-          ${b.available ? `<button class="btn small primary" data-borrow="${esc(b.id)}">${icon('swap')}Lend</button>` : `<button class="btn small" data-go="loans">${icon('clock')}See loan</button>`}
+          ${b.available ? `<button class="btn small primary" data-borrow="${esc(b.id)}">${icon('swap')}Lend</button>` : `<button class="btn small" data-waitlist="${esc(b.id)}">${icon('users')}Waitlist${b.waitlist ? ` <span class="count">${b.waitlist}</span>` : ''}</button>`}
           <button class="btn small icon" title="Edit" data-edit-book="${esc(b.id)}">${icon('edit')}</button>
           <button class="btn small icon danger" title="Delete" data-delete-book="${esc(b.id)}">${icon('trash')}</button>
         </div>
@@ -428,6 +429,7 @@ $('#book-grid').addEventListener('click', (e) => {
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.borrow) openNewLoan(null, t.dataset.borrow);
+  if (t.dataset.waitlist) openWaitlist(t.dataset.waitlist);
   if (t.dataset.editBook) openBookForm(state.books.find(b => b.id === t.dataset.editBook));
   if (t.dataset.deleteBook) {
     const b = state.books.find(x => x.id === t.dataset.deleteBook);
@@ -435,6 +437,45 @@ $('#book-grid').addEventListener('click', (e) => {
       async () => { await api('DELETE', '/api/books/' + b.id); return 'Deleted ' + b.title; });
   }
 });
+// ------------------------------------------------------------------ waitlist
+const HOLD_LABEL = { WAITING: ['info', 'Waiting'], READY: ['ok', 'Ready to collect'] };
+async function openWaitlist(bookId) {
+  const book = state.books.find(b => b.id === bookId) || { id: bookId, title: bookId };
+  const queue = await api('GET', '/api/holds?bookId=' + encodeURIComponent(bookId));
+  const waiting = new Set(queue.map(h => h.memberId));
+  const rows = queue.length ? `<ol class="waitlist">${queue.map(h => {
+    const [tone, label] = HOLD_LABEL[h.status] || ['mute', h.status];
+    return `<li><div class="grow"><b>${esc(h.memberName)}</b> <span class="muted">${esc(h.memberId)} · since ${esc(h.joinedOn)}</span></div>
+      <span class="badge ${tone}">${esc(label)}</span>
+      <button type="button" class="btn small icon danger" title="Remove from waitlist" data-leave-hold="${esc(h.id)}">${icon('trash')}</button></li>`;
+  }).join('')}</ol>` : `<p class="muted">Nobody is waiting for this book yet.</p>`;
+  const options = state.members.filter(m => m.active !== false && !waiting.has(m.id))
+    .map(m => ({ value: m.id, label: `${m.name} (${m.id})` }));
+  openModal({
+    title: 'Waitlist · ' + book.title,
+    submit: 'Add to waitlist',
+    html: `<p class="hint">When the book comes back, the first reader is told it is ready and it is kept for them.</p>${rows}`,
+    fields: [{ name: 'memberId', label: 'Add a member', type: 'select', required: true,
+      options: [{ value: '', label: 'Choose a member…' }, ...options] }],
+    onSubmit: async (d) => {
+      const h = await api('POST', '/api/holds', { memberId: d.memberId, bookId });
+      return `${h.memberName} is number ${h.position} on the waitlist for ${h.bookTitle}`;
+    },
+  });
+}
+$('#modal-body').addEventListener('click', async (e) => {
+  const t = e.target.closest('button[data-leave-hold]');
+  if (!t) return;
+  try {
+    const h = await api('DELETE', '/api/holds/' + t.dataset.leaveHold);
+    toast(`${h.memberName} left the waitlist`);
+    await refresh();
+    await openWaitlist(h.bookId);
+  } catch (ex) {
+    toast(ex.message, true);
+  }
+});
+
 function openBookForm(book) {
   const sections = [...new Set(state.books.map(b => b.section).filter(Boolean))].sort();
   openModal({

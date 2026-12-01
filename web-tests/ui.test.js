@@ -17,7 +17,11 @@ const books = [{ id: 'B-1', title: 'Design Patterns', author: 'Gamma', year: 199
 const members = [{ id: 'M-1', name: 'Aigerim', email: 'a@campus.edu', type: 'STUDENT', active: true, fineBalance: '0.00' }];
 const loans = [], res = [], undo = [], log = [];
 const holds = id => loans.some(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
-const bookView = b => ({ ...b, available: !holds(b.id) });
+const waitlist = [];
+const openHolds = id => waitlist.filter(h => h.bookId === id && ['WAITING', 'READY'].includes(h.status));
+const bookView = b => ({ ...b, available: !holds(b.id), waitlist: openHolds(b.id).length });
+const holdView = h => ({ ...h, bookTitle: (books.find(b => b.id === h.bookId) || {}).title, memberName: (members.find(m => m.id === h.memberId) || {}).name,
+  position: openHolds(h.bookId).indexOf(h) + 1 });
 const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m.id && ['RESERVED','BORROWED','OVERDUE'].includes(l.state)).length });
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
@@ -31,6 +35,13 @@ function handle(method, path, body) {
   if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
   if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
   if (!signedIn) return json(401, { error: 'Please sign in' });
+  if (p === '/api/holds' && method === 'GET') { const b = new URLSearchParams(q).get('bookId'); return json(200, openHolds(b).map(holdView)); }
+  if (p === '/api/holds' && method === 'POST') {
+    if (!holds(body.bookId)) return json(409, { error: 'The book is on the shelf' });
+    const h = { id: 'H-' + (waitlist.length + 1), bookId: body.bookId, memberId: body.memberId, joinedOn: today, status: 'WAITING', readyOn: null };
+    waitlist.push(h); log.push(today + ' WAITLIST hold=' + h.id + ' member=' + h.memberId + ' book=' + h.bookId); return json(201, holdView(h));
+  }
+  if ((m0 = p.match(/^\/api\/holds\/(H-\d+)$/))) { const h = waitlist.find(x => x.id === m0[1]); const v = holdView(h); h.status = 'CANCELLED'; return json(200, { ...v, status: 'CANCELLED' }); }
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -333,6 +344,26 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   click($('#undo')); await tick(); await tick();
   click($('#nav [data-view="loans"]')); click($$('#loan-state button')[0]);
   check('overdue row tinted', $$('#loan-rows tr.row-late').length >= 1);
+  loans.pop(); click($('#undo')); await tick(); await tick();
+
+  // waitlist
+  click($('#nav [data-view="books"]'));
+  const lend = $('#book-grid [data-borrow="B-1"]');
+  check('available book has no waitlist button', lend && !$('#book-grid [data-waitlist="B-1"]'));
+  loans.push({ id: 'L-900', bookId: 'B-1', memberId: 'M-1', state: 'BORROWED', dueDate: '2026-09-15', fine: '0.00', renewals: 0 });
+  click($('#undo')); await tick(); await tick();
+  const wl = $('#book-grid [data-waitlist="B-1"]');
+  check('on-loan book offers waitlist', !!wl);
+  click(wl); await tick(); await tick();
+  check('empty waitlist dialog', !$('#modal').hidden && $('#modal-title').textContent.includes('Waitlist') && $('#modal-body').textContent.includes('Nobody is waiting'));
+  setField('memberId', 'M-1'); submitModal(); await tick(); await tick();
+  check('joined waitlist toast', lastToast().includes('number 1 on the waitlist'));
+  check('waitlist count on card', $('#book-grid [data-waitlist="B-1"] .count') && $('#book-grid [data-waitlist="B-1"] .count').textContent === '1');
+  click($('#book-grid [data-waitlist="B-1"]')); await tick(); await tick();
+  check('queue listed', $$('#modal-body .waitlist li').length === 1 && $('#modal-body .waitlist').textContent.includes('Aigerim'));
+  click($('#modal-body [data-leave-hold]')); await tick(); await tick(); await tick();
+  check('left waitlist', lastToast().includes('left the waitlist') && $$('#modal-body .waitlist li').length === 0);
+  $('#modal-form [data-close].btn').click();
   loans.pop(); click($('#undo')); await tick(); await tick();
 
   // sign-in
