@@ -272,6 +272,7 @@ kbd { min-width: 28px; height: 28px; display: inline-grid; place-items: center; 
 .toast .t-icon { color: var(--ok); }
 .toast.error .t-icon { color: var(--bad); }
 @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
+.toast-action { margin-left: 8px; border: none; background: var(--primary-soft); color: var(--primary); font-weight: 700; border-radius: 8px; padding: 4px 10px; cursor: pointer; align-self: center; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1000px) {

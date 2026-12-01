@@ -68,13 +68,21 @@ async function request(method, path, body, raw) {
   return data;
 }
 
-function toast(message, isError = false) {
+function toast(message, isError = false, action) {
   const el = document.createElement('div');
   el.className = 'toast' + (isError ? ' error' : '');
-  el.innerHTML = `<span class="t-icon">${icon(isError ? 'alert' : 'check')}</span><div>${esc(message)}</div>`;
+  el.innerHTML = `<span class="t-icon">${icon(isError ? 'alert' : 'check')}</span><div class="grow">${esc(message)}</div>`;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { el.remove(); action.run(); });
+    el.appendChild(b);
+  }
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(() => el.remove(), action ? 7000 : 4000);
 }
+const undoAction = { label: 'Undo', run: () => act(() => api('POST', '/api/undo'), r => r.undone ? 'Undone: ' + r.undone : 'Nothing to undo') };
 
 /** Runs an action, shows the result, refreshes everything. Returns the result or undefined on error. */
 async function act(action, success) {
@@ -639,7 +647,7 @@ $('#schedule').addEventListener('click', (e) => {
   if (!t) return;
   const r = state.reservations.find(x => x.id === t.dataset.cancelRoom);
   confirmDialog('Cancel booking?', `${r.roomName}, ${r.date} ${pad(r.startHour)}:00–${pad(r.endHour)}:00 for ${memberName(r.memberId)}. You can undo this.`, 'Cancel booking',
-    async () => { await api('DELETE', '/api/reservations/' + r.id); return 'Booking cancelled — use Undo to bring it back'; });
+    async () => { await api('DELETE', '/api/reservations/' + r.id); toast('Booking cancelled', false, undoAction); });
 });
 function openBookRoom() {
   openModal({
