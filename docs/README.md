@@ -16,19 +16,19 @@ Members can also **book study rooms** (08:00–22:00, max 3 hours, no double boo
 
 | Dashboard | Catalogue |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Catalogue](docs/screenshots/catalogue.png) |
+| ![Dashboard](screenshots/dashboard.png) | ![Catalogue](screenshots/catalogue.png) |
 | **Loans** | **Study rooms** |
-| ![Loans](docs/screenshots/loans.png) | ![Study rooms](docs/screenshots/rooms.png) |
+| ![Loans](screenshots/loans.png) | ![Study rooms](screenshots/rooms.png) |
 | **Member details** | **Dark mode** |
-| ![Member details](docs/screenshots/member-details.png) | ![Dark mode](docs/screenshots/dashboard-dark.png) |
+| ![Member details](screenshots/member-details.png) | ![Dark mode](screenshots/dashboard-dark.png) |
 | **Reports** | **Waitlist** |
-| ![Reports](docs/screenshots/reports.png) | ![Waitlist](docs/screenshots/waitlist.png) |
+| ![Reports](screenshots/reports.png) | ![Waitlist](screenshots/waitlist.png) |
 | **API reference** | **Member portal** |
-| ![API reference](docs/screenshots/api-reference.png) | ![Member portal](docs/screenshots/member-portal.png) |
+| ![API reference](screenshots/api-reference.png) | ![Member portal](screenshots/member-portal.png) |
 | **Notices** | **Study rooms, week view** |
-| ![Notices](docs/screenshots/notices.png) | ![Week view](docs/screenshots/rooms-week.png) |
+| ![Notices](screenshots/notices.png) | ![Week view](screenshots/rooms-week.png) |
 | **Settings and backup** | **Member sign-up** |
-| ![Settings](docs/screenshots/settings.png) | ![Sign-up](docs/screenshots/sign-up.png) |
+| ![Settings](screenshots/settings.png) | ![Sign-up](screenshots/sign-up.png) |
 
 <img src="docs/screenshots/mobile.png" alt="Phone layout" width="260" align="right">
 
@@ -50,8 +50,30 @@ docker compose down                           # stop; the database stays in the 
 
 Without Compose: `docker build -t campus-library .` then `docker run -p 7070:7070 -v library-data:/app/data campus-library`.
 
-**Sign in** as `librarian` with password `library123`. **Members** click *Create your account* on the sign-in card and use their member ID and the e-mail the library has (for example `M-1` / `aigerim@campus.edu`); they get their own portal page. For a real deployment set your own password before the **first** start: `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Accounts are saved in the database, so after that change the password from the website. Add `--no-login` to start without sign-in. Details: [ADR-0015](docs/adr/0015-librarian-login.md).
-API reference: [docs/API.md](docs/API.md). Decision: [ADR-0013](docs/adr/0013-website-javalin-sqlite.md).
+**Sign in** as `librarian` with password `library123`. **Members** click *Create your account* on the sign-in card and use their member ID and the e-mail the library has (for example `M-1` / `aigerim@campus.edu`); they get their own portal page. For a real deployment set your own password before the **first** start, in a `.env` file (below) or as `LIBRARY_PASSWORD=your-password` (Windows: `set LIBRARY_PASSWORD=your-password`). Accounts are saved in the database, so after that change the password from the website. Add `--no-login` to start without sign-in. Details: [ADR-0015](adr/0015-librarian-login.md).
+
+### Settings (.env)
+
+Copy [`.env.example`](../.env.example) to `.env` in the project folder and change what you need:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `LIBRARY_PASSWORD` | `library123` | password of the `librarian` account, used when the database is first created |
+| `LIBRARY_PORT` | `7070` | port of the website |
+| `LIBRARY_STORE` | `sqlite` | `sqlite`, `file` or `memory` |
+| `LIBRARY_DATA_DIR` | `data` | folder for `library.db` |
+
+Real environment variables win over `.env`, and options such as `--port=8080` win over both. `.env` is never committed. `docker compose` reads the same file.
+
+### Database
+
+SQLite, one file: `data/library.db`, created on the first start. All tables are defined in
+[`database/schema.sql`](../database/schema.sql), with demo data in [`database/seed.sql`](../database/seed.sql);
+[`database/README.md`](../database/README.md) explains how to open it, and the
+[ER diagram](database/ER-diagram.md) shows every table and relationship.
+
+![ER diagram](database/er-diagram.png)
+API reference: [docs/API.md](API.md). Decision: [ADR-0013](adr/0013-website-javalin-sqlite.md).
 
 | Committee checklist | Where |
 |---|---|
@@ -163,7 +185,7 @@ flowchart TB
 
 ## Patterns
 
-14 patterns (2 creational, 5 structural, 7 behavioral) and 2 rejected. Details, classes and tests: [docs/PATTERN_REGISTER.md](docs/PATTERN_REGISTER.md). Decisions: [docs/adr](docs/adr).
+14 patterns (2 creational, 5 structural, 7 behavioral) and 2 rejected. Details, classes and tests: [docs/PATTERN_REGISTER.md](PATTERN_REGISTER.md). Decisions: [docs/adr](adr).
 
 ## Extension points (Open/Closed)
 
