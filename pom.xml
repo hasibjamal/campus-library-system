@@ -55,6 +55,19 @@
   </dependencies>
 
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- the database schema lives in database/schema.sql and is packaged as /db/schema.sql -->
+      <resource>
+        <directory>database</directory>
+        <targetPath>db</targetPath>
+        <includes>
+          <include>schema.sql</include>
+        </includes>
+      </resource>
+    </resources>
     <finalName>campus-library</finalName>
     <plugins>
       <plugin>

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `database/schema.sql` is now the single definition of the tables (loaded by the app), with `database/seed.sql`
+  demo data and `database/README.md`.
+- ER diagram: `docs/database/ER-diagram.md` (PNG, SVG and Mermaid source).
+- `.env` support (`.env.example`): `LIBRARY_PASSWORD`, `LIBRARY_PORT`, `LIBRARY_STORE`, `LIBRARY_DATA_DIR`.
+
+### Changed
+- The README moved to `docs/README.md` (GitHub still shows it on the repository page).
+
 ## 1.3.0
 
 ### Added

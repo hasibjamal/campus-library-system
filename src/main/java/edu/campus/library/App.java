@@ -70,25 +70,27 @@ public final class App {
 
     public static void main(String[] args) {
         List<String> options = List.of(args);
+        Config config = Config.load();   // .env file and environment variables; options below win
         boolean web = options.contains("--web");
-        String store = option(options, "--store=", web ? "sqlite" : "memory");
+        String store = option(options, "--store=", config.get("LIBRARY_STORE", web ? "sqlite" : "memory"));
+        Path dataDir = Path.of(config.get("LIBRARY_DATA_DIR", "data"));
         RepositoryFactory factory = switch (store) {
-            case "sqlite" -> new SqliteRepositoryFactory(Path.of("data", "library.db"));
-            case "file" -> new FileRepositoryFactory(Path.of("data"));
+            case "sqlite" -> new SqliteRepositoryFactory(dataDir.resolve("library.db"));
+            case "file" -> new FileRepositoryFactory(dataDir);
             case "memory" -> new InMemoryRepositoryFactory();
             default -> throw new IllegalArgumentException("--store must be memory, file or sqlite");
         };
         System.out.println("Store: " + store);
         if (web) {
-            int port = Integer.parseInt(option(options, "--port=", "7070"));
+            int port = Integer.parseInt(option(options, "--port=", String.valueOf(config.port("LIBRARY_PORT", 7070))));
             ApiServer server;
             if (options.contains("--no-login")) {
                 server = startWeb(factory, LocalDate.now(), port, System.out, store);
                 System.out.println("Login is switched off (--no-login).");
             } else {
-                String password = System.getenv().getOrDefault("LIBRARY_PASSWORD", "library123");
+                String password = config.get("LIBRARY_PASSWORD", "library123");
                 server = startWeb(factory, LocalDate.now(), port, System.out, store, password);
-                System.out.println("Log in as: librarian  (password from LIBRARY_PASSWORD, default library123)");
+                System.out.println("Log in as: librarian  (first start: password from LIBRARY_PASSWORD in .env, default library123)");
             }
             System.out.println("Website running: http://localhost:" + server.port() + "  (Ctrl+C to stop)");
             return;

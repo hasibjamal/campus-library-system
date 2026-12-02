@@ -192,4 +192,25 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         assertEquals(new java.math.BigDecimal("3.50"), back.fineLimit());
         assertEquals(10, back.staff().maxLoans());
     }
+
+    @Test
+    void seedScriptGivesTheSameDataAsTheDemoData() throws Exception {
+        Path seeded = dir.resolve("seeded.db");
+        Path root = java.nio.file.Files.exists(Path.of("database")) ? Path.of("database") : Path.of("..", "database");
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection("jdbc:sqlite:" + seeded);
+             java.sql.Statement st = c.createStatement()) {
+            for (String file : new String[] {"schema.sql", "seed.sql"}) {
+                String sql = java.nio.file.Files.readString(root.resolve(file));
+                for (String statement : edu.campus.library.infra.persistence.sqlite.SchemaScript.statements(sql)) {
+                    st.execute(statement);
+                }
+            }
+        }
+        SqliteRepositoryFactory f = new SqliteRepositoryFactory(seeded);
+        assertEquals(3, f.members().findAll().size());
+        assertEquals(3, f.rooms().findAll().size());
+        assertEquals(6, f.catalog().loadRoot().books().count());
+        assertEquals("Design Patterns", f.catalog().loadRoot().findBook("B-1").orElseThrow().title());
+        assertEquals(14, f.settings().findById("library").orElseThrow().student().loanDays());
+    }
 }
