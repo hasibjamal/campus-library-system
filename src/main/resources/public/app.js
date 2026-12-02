@@ -35,6 +35,8 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
@@ -204,8 +206,11 @@ const TITLES = {
   books: ['Catalogue', 'Search, add, edit and remove books'],
   members: ['Members', 'Students and staff who use the library'],
   loans: ['Loans', 'Reservations, borrowed books, returns and fines'],
-  rooms: ['Study rooms', 'Daily schedule and bookings'],
+  rooms: ['Study rooms', 'Day or week schedule and bookings'],
   reports: ['Reports', 'Lending, fines and room use month by month'],
+  accounts: ['Accounts', 'Who can sign in to the website'],
+  notices: ['Notices', 'Every message sent to members, newest first'],
+  settings: ['Settings', 'Lending rules and backups'],
   activity: ['Activity', 'Everything that happened, newest first'],
 };
 function setView(name) {
@@ -220,6 +225,9 @@ function setView(name) {
   $('#page-title').textContent = t;
   $('#page-sub').textContent = s;
   if (name === 'reports' && state.today) loadReport().catch(ex => toast(ex.message, true));
+  if (name === 'accounts' && state.today) loadAccounts();
+  if (name === 'settings' && state.today) loadSettings().catch(ex => toast(ex.message, true));
+  if (name === 'notices' && state.today) loadNotices().catch(ex => toast(ex.message, true));
 }
 $$('#nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 document.addEventListener('click', (e) => {
@@ -254,6 +262,7 @@ $('#global-search').addEventListener('input', (e) => {
 
 // ------------------------------------------------------------------ data
 async function refresh() {
+  if (state.role === 'MEMBER') return loadPortal();
   const health = await api('GET', '/api/health');
   state.today = health.today;
   if (!state.roomDate) state.roomDate = health.today;
@@ -271,7 +280,8 @@ async function refresh() {
   renderMembers();
   renderLoans();
   renderSchedule();
-  renderActivity(activity, $('#activity'));
+  state.activity = activity;
+  renderActivityLog();
   $('#tree').textContent = tree;
   $('#authors').innerHTML = Object.entries(authors).map(([a, titles]) =>
     `<div class="author"><b>${esc(a)}</b><span class="muted">${titles.map(esc).join(' · ')}</span></div>`).join('');
@@ -279,7 +289,140 @@ async function refresh() {
   $('#nav-overdue').hidden = !overdue;
   $('#nav-overdue').textContent = overdue;
   if (state.view === 'reports') await loadReport();
+  if (state.view === 'accounts') await loadAccounts();
+  if (state.view === 'notices') await loadNotices();
 }
+
+// ------------------------------------------------------------------ settings
+const RULE_FIELDS = [
+  ['loanDays', 'Loan length (days)', 1, 365, 1], ['maxLoans', 'Books at the same time', 1, 50, 1],
+  ['finePerDay', 'Fine per late day', 0, 100, 0.01], ['graceDays', 'Free late days', 0, 60, 1],
+  ['fineCap', 'Highest fine per book', 0, 1000, 0.01],
+];
+function fillSettings(s) {
+  ['student', 'staff'].forEach(who => {
+    $('#rules-' + who).innerHTML = `<legend>${who === 'student' ? 'Students' : 'Staff'}</legend>` + RULE_FIELDS.map(([k, label, min, max, step]) =>
+      `<div class="field"><label for="set-${who}-${k}">${label}</label>
+        <input id="set-${who}-${k}" name="${who}.${k}" type="number" min="${min}" max="${max}" step="${step}" value="${esc(s[who][k])}" required></div>`).join('');
+  });
+  $('#set-fineLimit').value = s.fineLimit;
+  $('#settings-error').hidden = true;
+}
+async function loadSettings() {
+  fillSettings(await api('GET', '/api/settings'));
+}
+$('#settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { student: {}, staff: {}, fineLimit: Number($('#set-fineLimit').value) };
+  for (const who of ['student', 'staff']) {
+    for (const [k] of RULE_FIELDS) {
+      const v = $(`#set-${who}-${k}`).value;
+      if (v === '') { $('#settings-error').textContent = 'Please fill in every field.'; $('#settings-error').hidden = false; return; }
+      body[who][k] = Number(v);
+    }
+  }
+  try {
+    fillSettings(await api('PUT', '/api/settings', body));
+    toast('Lending rules saved');
+  } catch (ex) {
+    $('#settings-error').textContent = ex.message;
+    $('#settings-error').hidden = false;
+  }
+});
+$('#settings-reset').addEventListener('click', () => confirmDialog('Back to the default rules?',
+  'Students 14 days and 3 books, staff 28 days and 10 books, fines 0.50 and 0.25 per day, borrowing stops above 5.00.', 'Reset',
+  async () => { fillSettings(await api('POST', '/api/settings/reset')); return 'Default rules restored'; }));
+
+async function restoreFromFile(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (ex) {
+    toast('That file is not a backup (it is not JSON).', true);
+    return;
+  }
+  if (data.app !== 'campus-library') { toast('That file is not a Campus Library backup.', true); return; }
+  confirmDialog('Restore this backup?',
+    `Backup from ${data.takenOn}: ${(data.members || []).length} members, ${(data.loans || []).length} loans. Everything stored now will be replaced, and undo history is cleared.`,
+    'Replace all data', async () => {
+      const r = await api('POST', '/api/restore', data);
+      return `Backup restored: ${r.books} books, ${r.members} members, ${r.loans} loans`;
+    });
+}
+$('#restore-file').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) restoreFromFile(f);
+});
+
+// ------------------------------------------------------------------ notices
+state.noticeChannel = '';
+function noticeHtml(n, showMember) {
+  return `<li><div class="tl-dot ${n.channel === 'sms' ? 'tone-info' : 'tone-primary'}">${icon(n.channel === 'sms' ? 'bell' : 'mail')}</div>
+    <div class="grow"><div class="notice-top"><b>${esc(n.subject)}</b><span class="badge mute">${esc(n.channel === 'sms' ? 'SMS' : 'E-mail')}</span>
+      <span class="muted small">${esc(n.date)}</span></div>
+      ${showMember ? `<div class="sub">to ${esc(n.memberName)} · ${esc(n.memberId)}</div>` : ''}
+      <div class="notice-body">${esc(n.body)}</div></div></li>`;
+}
+async function loadNotices() {
+  state.notices = await api('GET', '/api/notices');
+  renderNotices();
+}
+function renderNotices() {
+  const q = $('#notice-search').value.trim().toLowerCase();
+  const list = (state.notices || []).filter(n => (!state.noticeChannel || n.channel === state.noticeChannel) &&
+    (!q || [n.memberName, n.memberId, n.subject, n.body].join(' ').toLowerCase().includes(q)));
+  $('#notice-count').textContent = `${list.length} notice${list.length === 1 ? '' : 's'}`;
+  $('#notice-list').innerHTML = list.length ? list.map(n => noticeHtml(n, true)).join('')
+    : `<li>${emptyState('bell', state.notices && state.notices.length ? 'No notice matches.' : 'No notices sent yet. Run the overdue scan or return a book someone is waiting for.')}</li>`;
+}
+$('#notice-search').addEventListener('input', renderNotices);
+$('#notice-channel').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-channel]');
+  if (!b) return;
+  state.noticeChannel = b.dataset.channel;
+  $$('#notice-channel button').forEach(x => x.classList.toggle('on', x === b));
+  renderNotices();
+});
+
+// ------------------------------------------------------------------ accounts
+async function loadAccounts() {
+  let list;
+  try {
+    list = await api('GET', '/api/accounts');
+  } catch (ex) {
+    $('#account-rows').innerHTML = `<tr><td colspan="5">${emptyState('lock', ex.message)}</td></tr>`;
+    return;
+  }
+  const me = $('#user-name').textContent;
+  $('#account-rows').innerHTML = list.map(a => `<tr>
+    <td><div class="person"><div class="avatar" style="background:${gradient(a.username)}">${esc(a.username[0].toUpperCase())}</div>
+      <div><b>${esc(a.username)}</b>${a.username === me ? ' <span class="badge mute">you</span>' : ''}</div></div></td>
+    <td><span class="badge ${a.role === 'LIBRARIAN' ? 'primary' : 'info'}">${a.role === 'LIBRARIAN' ? 'Librarian' : 'Member'}</span></td>
+    <td>${a.memberId ? `${esc(memberName(a.memberId))} <span class="sub">${esc(a.memberId)}</span>` : '<span class="muted">—</span>'}</td>
+    <td>${esc(a.createdOn)}</td>
+    <td><div class="actions"><button class="btn small danger" data-remove-account="${esc(a.username)}">${icon('trash')}Remove</button></div></td>
+  </tr>`).join('');
+}
+$('#open-add-librarian').addEventListener('click', () => openModal({
+  title: 'Add a librarian', submit: 'Create account',
+  fields: [
+    { name: 'username', label: 'Username', required: true, hint: '3-30 letters, digits, dots, dashes or underscores.' },
+    { name: 'password', label: 'First password', type: 'password', required: true, hint: 'At least 8 characters. They can change it after signing in.' },
+  ],
+  onSubmit: async (d) => {
+    const a = await api('POST', '/api/accounts', d);
+    await loadAccounts();
+    return `Librarian account ${a.username} created`;
+  },
+}));
+$('#account-rows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove-account]');
+  if (!b) return;
+  const name = b.dataset.removeAccount;
+  confirmDialog('Remove account?', `${name} will no longer be able to sign in. Their loans and history stay.`, 'Remove',
+    async () => { await api('DELETE', '/api/accounts/' + encodeURIComponent(name)); await loadAccounts(); return 'Removed ' + name; });
+});
 
 // ------------------------------------------------------------------ reports
 state.reportMonths = 6;
@@ -399,6 +542,20 @@ function renderActivity(lines, el) {
     return `<li><div class="tl-dot ${tone}">${icon(ic)}</div><div><div class="tl-text"><b>${esc(nice)}</b> ${esc(rest.join(' '))}</div><div class="tl-date">${esc(date)}</div></div></li>`;
   }).join('') : `<li>${emptyState('pulse', 'No activity yet.')}</li>`;
 }
+/** The Activity page: filters the log in the browser; the CSV link asks the server for the same filter. */
+function renderActivityLog() {
+  const type = $('#activity-type').value;
+  const q = $('#activity-search').value.trim().toLowerCase();
+  const lines = (state.activity || []).filter(l => (!type || l.split(' ')[1] === type) && (!q || l.toLowerCase().includes(q)));
+  renderActivity(lines, $('#activity'));
+  $('#activity-count').textContent = type || q ? `${lines.length} of ${(state.activity || []).length} events` : 'Every loan event';
+  const params = new URLSearchParams();
+  if (type) params.set('type', type);
+  if (q) params.set('q', q);
+  $('#export-activity').href = '/api/export/activity.csv' + (params.toString() ? '?' + params : '');
+}
+$('#activity-type').addEventListener('change', renderActivityLog);
+$('#activity-search').addEventListener('input', renderActivityLog);
 const memberName = (id) => (state.members.find(m => m.id === id) || { name: id }).name;
 
 // ------------------------------------------------------------------ books
@@ -412,7 +569,7 @@ function renderBooks() {
   const sel = $('#book-section');
   sel.innerHTML = '<option value="">All sections</option>' + sections.map(s => `<option ${s === section ? 'selected' : ''}>${esc(s)}</option>`).join('');
   const list = state.books.filter(b =>
-    (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id).toLowerCase().includes(q)) &&
+    (!q || (b.title + ' ' + b.author + ' ' + b.section + ' ' + b.id + ' ' + (b.isbn || '')).toLowerCase().includes(q)) &&
     (!section || b.section === section || b.section.startsWith(section + '/')) &&
     (!state.bookFilter || (state.bookFilter === 'available') === b.available));
   const sorters = {
@@ -440,7 +597,7 @@ function renderBooks() {
     <article class="book">
       <div class="cover ${b.coverUrl ? 'has-image' : ''}" style="background:${gradient(b.title)}">
         ${b.coverUrl ? `<img class="cover-img" src="${esc(b.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-        <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>
+        <span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}${b.copies > 1 ? ` · ${b.copiesFree}/${b.copies}` : ''}</span>
         <div class="cover-initials">${esc(initials(b.title))}</div>
         <div class="cover-section">${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</div>
       </div>
@@ -510,6 +667,8 @@ function openBookDetails(bookId) {
           <dt>Year</dt><dd>${b.year}</dd>
           <dt>Section</dt><dd>${esc(b.section.replaceAll('/', ' › ') || 'Catalogue')}</dd>
           <dt>Status</dt><dd><span class="badge ${b.available ? 'ok' : 'warn'}">${b.available ? 'Available' : 'On loan'}</span>${b.waitlist ? ` · ${b.waitlist} waiting` : ''}</dd>
+          <dt>Copies</dt><dd>${b.copiesFree ?? (b.available ? 1 : 0)} of ${b.copies || 1} on the shelf</dd>
+          ${b.isbn ? `<dt>ISBN</dt><dd>${esc(b.isbn)}</dd>` : ''}
           <dt>Id</dt><dd class="muted">${esc(b.id)}</dd>
         </dl>
         <p class="details-desc">${b.description ? esc(b.description) : '<span class="muted">No description yet.</span>'}</p>
@@ -570,6 +729,9 @@ function openBookForm(book) {
       { row: [
         { name: 'author', label: 'Author', value: book ? book.author : '', required: true },
         { name: 'year', label: 'Year', type: 'number', min: 1450, max: 2100, value: book ? book.year : '', required: true }] },
+      { row: [
+        { name: 'isbn', label: 'ISBN', value: book ? book.isbn || '' : '', placeholder: '978-0-201-63361-0', hint: 'Optional, ISBN-10 or ISBN-13.' },
+        { name: 'copies', label: 'Copies', type: 'number', min: 1, max: 99, value: book ? book.copies || 1 : 1, required: true }] },
       { name: 'description', label: 'Description', type: 'textarea', rows: 3, value: book ? book.description || '' : '',
         placeholder: 'A sentence or two about the book (optional)' },
       { name: 'coverUrl', label: 'Cover picture address', type: 'url', value: book ? book.coverUrl || '' : '',
@@ -577,7 +739,7 @@ function openBookForm(book) {
     ],
     onSubmit: async (d) => {
       const body = { section: d.section, title: d.title, author: d.author, year: Number(d.year),
-        description: d.description, coverUrl: d.coverUrl };
+        description: d.description, coverUrl: d.coverUrl, isbn: d.isbn, copies: Number(d.copies) };
       const saved = book ? await api('PUT', '/api/books/' + book.id, body) : await api('POST', '/api/books', body);
       return (book ? 'Updated ' : 'Added ') + saved.title;
     },
@@ -863,8 +1025,37 @@ const runOverdueScan = () => act(() => api('POST', '/api/loans/overdue-scan'),
 $('#scan-overdue').addEventListener('click', runOverdueScan);
 
 // ------------------------------------------------------------------ rooms
+state.roomMode = 'day';
+/** Monday of the week that contains the given yyyy-MM-dd day. */
+function mondayOf(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+function addDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+async function renderWeek() {
+  const start = mondayOf(state.roomDate);
+  const list = await api('GET', `/api/reservations?from=${start}&to=${addDays(start, 6)}`);
+  state.weekReservations = list;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  $('#schedule').innerHTML = `<div class="week">${days.map(day => {
+    const items = list.filter(r => r.date === day);
+    const label = new Date(day + 'T00:00:00Z').toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return `<div class="week-day ${day === state.today ? 'today' : ''}">
+      <button class="week-head" data-week-day="${day}" title="Open this day">${esc(label)}<span class="count">${items.length}</span></button>
+      ${items.map(r => `<button class="week-slot" data-cancel-room="${esc(r.id)}" title="Click to cancel">
+        <b>${pad(r.startHour)}–${pad(r.endHour)}</b> ${esc(r.roomName)}<span class="sub">${esc(memberName(r.memberId))}</span></button>`).join('')
+        || '<span class="muted small week-free">Free</span>'}
+    </div>`;
+  }).join('')}</div>`;
+}
 function renderSchedule() {
   $('#room-date').value = state.roomDate;
+  if (state.roomMode === 'week') { renderWeek().catch(ex => toast(ex.message, true)); return; }
   const hours = Array.from({ length: 14 }, (_, i) => 8 + i);
   const rows = state.rooms.map(room => {
     const slots = state.reservations.filter(r => r.roomId === room.id).map(r => {
@@ -880,9 +1071,7 @@ function renderSchedule() {
     <div class="sched-hours"><div></div><div class="hours">${hours.map(h => `<span>${pad(h)}:00</span>`).join('')}</div></div>${rows}</div>`;
 }
 function shiftDay(days) {
-  const d = new Date(state.roomDate);
-  d.setDate(d.getDate() + days);
-  state.roomDate = d.toISOString().slice(0, 10);
+  state.roomDate = addDays(state.roomDate, state.roomMode === 'week' ? days * 7 : days);
   refresh().catch(e => toast(e.message, true));
 }
 $('#day-prev').addEventListener('click', () => shiftDay(-1));
@@ -890,11 +1079,25 @@ $('#day-next').addEventListener('click', () => shiftDay(1));
 $('#day-today').addEventListener('click', () => { state.roomDate = state.today; refresh(); });
 $('#room-date').addEventListener('change', (e) => { state.roomDate = e.target.value || state.today; refresh(); });
 $('#schedule').addEventListener('click', (e) => {
+  const day = e.target.closest('[data-week-day]');
+  if (day) { state.roomDate = day.dataset.weekDay; setRoomMode('day'); refresh(); return; }
   const t = e.target.closest('[data-cancel-room]');
   if (!t) return;
-  const r = state.reservations.find(x => x.id === t.dataset.cancelRoom);
+  const r = [...state.reservations, ...(state.weekReservations || [])].find(x => x.id === t.dataset.cancelRoom);
   confirmDialog('Cancel booking?', `${r.roomName}, ${r.date} ${pad(r.startHour)}:00–${pad(r.endHour)}:00 for ${memberName(r.memberId)}. You can undo this.`, 'Cancel booking',
     async () => { await api('DELETE', '/api/reservations/' + r.id); toast('Booking cancelled', false, undoAction); });
+});
+function setRoomMode(mode) {
+  state.roomMode = mode;
+  $$('#room-mode button').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+  $('#day-prev').title = mode === 'week' ? 'Previous week' : 'Previous day';
+  $('#day-next').title = mode === 'week' ? 'Next week' : 'Next day';
+}
+$('#room-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  setRoomMode(b.dataset.mode);
+  renderSchedule();
 });
 function openBookRoom() {
   openModal({
@@ -978,6 +1181,8 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------ login
 function showLogin(message) {
   $('#login-screen').hidden = false;
+  $('#login-form').hidden = false;
+  $('#signup-form').hidden = true;
   $('#user-box').hidden = true;
   $('#login-error').hidden = !message;
   $('#login-error').textContent = message || '';
@@ -996,12 +1201,142 @@ $('#login-form').addEventListener('submit', async (e) => {
   try {
     const r = await api('POST', '/api/auth/login', { username, password });
     $('#login-pass').value = '';
-    showUser(r.username);
+    $('#login-ok').hidden = true;
+    enterAs(r);
     await refresh();
   } catch (ex) {
     showLogin(ex.message);
   }
 });
+function showSignup(show) {
+  $('#signup-form').hidden = !show;
+  $('#login-form').hidden = show;
+  $('#signup-error').hidden = true;
+  setTimeout(() => (show ? $('#signup-member') : $('#login-pass')).focus(), 0);
+}
+$('#show-signup').addEventListener('click', () => showSignup(true));
+$('#show-login').addEventListener('click', () => showSignup(false));
+$('#signup-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { memberId: $('#signup-member').value.trim(), username: $('#signup-user').value.trim(),
+    email: $('#signup-email').value.trim(), password: $('#signup-pass').value };
+  const err = $('#signup-error');
+  if (!body.memberId || !body.username || !body.email || !body.password) {
+    err.textContent = 'Please fill in every field.'; err.hidden = false; return;
+  }
+  if (body.password.length < 8) { err.textContent = 'The password needs at least 8 characters.'; err.hidden = false; return; }
+  try {
+    const a = await api('POST', '/api/auth/signup', body);
+    $('#signup-pass').value = '';
+    showSignup(false);
+    $('#login-user').value = a.username;
+    $('#login-ok').textContent = 'Account created. Sign in with your new password.';
+    $('#login-ok').hidden = false;
+  } catch (ex) {
+    err.textContent = ex.message; err.hidden = false;
+  }
+});
+$('#change-password').addEventListener('click', () => openChangePassword());
+const openChangePassword = () => openModal({
+  title: 'Change password', submit: 'Change password',
+  fields: [
+    { name: 'oldPassword', label: 'Current password', type: 'password', required: true },
+    { name: 'newPassword', label: 'New password', type: 'password', required: true, hint: 'At least 8 characters. You stay signed in here; other devices are signed out.' },
+    { name: 'confirm', label: 'Repeat the new password', type: 'password', required: true },
+  ],
+  onSubmit: async (d) => {
+    if (d.newPassword !== d.confirm) throw new Error('The two new passwords are different.');
+    await api('POST', '/api/auth/password', { oldPassword: d.oldPassword, newPassword: d.newPassword });
+    return 'Password changed';
+  },
+});
+$('#portal-password').addEventListener('click', () => openChangePassword());
+$('#portal-logout').addEventListener('click', () => $('#logout').click());
+
+// ------------------------------------------------------------------ member portal
+state.role = 'LIBRARIAN';
+/** Librarians get the full desk; member accounts get their own page instead. */
+function enterAs(who) {
+  state.role = who.role || 'LIBRARIAN';
+  showUser(who.username);
+  $('.app').hidden = state.role === 'MEMBER';
+  $('#portal').hidden = state.role !== 'MEMBER';
+}
+const LOAN_LABEL = { RESERVED: 'Ready to collect at the desk', BORROWED: 'Borrowed', OVERDUE: 'Overdue', RETURNED: 'Returned', CANCELLED: 'Cancelled' };
+async function loadPortal() {
+  const [me, books] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/me/books')]);
+  state.portal = { me, books };
+  const m = me.member;
+  const open = me.loans.filter(l => ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
+  const past = me.loans.filter(l => !open.includes(l));
+  const waiting = me.holds.filter(h => ['WAITING', 'READY'].includes(h.status));
+  $('#portal-hello').textContent = `Hello, ${m.name} · ${m.id}`;
+  $('#portal-today').textContent = 'Today ' + me.today;
+  $('#portal-kpis').innerHTML = [
+    ['swap', 'tone-primary', open.filter(l => l.state !== 'RESERVED').length, 'Books with me'],
+    ['calendar', 'tone-info', open.filter(l => l.state === 'RESERVED').length, 'Reserved for me'],
+    ['users', 'tone-ok', waiting.length, 'Waitlists I am on'],
+    ['coin', Number(m.fineBalance) > 0 ? 'tone-bad' : 'tone-ok', m.fineBalance, 'Fines to pay at the desk'],
+  ].map(([ic, tone, value, label]) => `<div class="kpi static"><div class="kpi-icon ${tone}">${icon(ic)}</div>
+    <div><div class="kpi-value">${esc(value)}</div><div class="kpi-label">${esc(label)}</div></div></div>`).join('');
+  $('#portal-loans').innerHTML = open.length ? `<ul class="portal-list">${open.map(l => `
+    <li class="${l.state === 'OVERDUE' || l.daysLate > 0 ? 'row-late' : ''}">
+      <div class="grow"><b>${esc(l.bookTitle)}</b>
+        <div class="sub">${esc(LOAN_LABEL[l.state])}${l.dueDate ? ' · due ' + esc(l.dueDate) : ''}${l.daysLate > 0 ? ` · <span class="badge bad">${l.daysLate} d late</span>` : ''}</div></div>
+      ${l.state === 'BORROWED' ? `<button class="btn small" data-my-renew="${esc(l.id)}">${icon('refresh')}Renew</button>` : ''}
+      ${l.state === 'RESERVED' ? `<button class="btn small danger" data-my-cancel="${esc(l.id)}">Cancel</button>` : ''}
+    </li>`).join('')}</ul>` : emptyState('book', 'You have no books right now.');
+  $('#portal-history').innerHTML = past.length ? `<ul class="portal-list">${past.map(l => `
+    <li><div class="grow">${esc(l.bookTitle)}<div class="sub">${esc(LOAN_LABEL[l.state])}${l.returnedOn ? ' ' + esc(l.returnedOn) : ''}${Number(l.fine) > 0 ? ' · fine ' + esc(l.fine) : ''}</div></div></li>`).join('')}</ul>`
+    : '<p class="muted">No past loans yet.</p>';
+  $('#portal-holds').innerHTML = waiting.length ? waiting.map(h => `
+    <li><div class="grow"><b>${esc(h.bookTitle)}</b><div class="sub">${h.status === 'READY' ? 'Ready for you, collect it at the desk' : `Number ${h.position} in the queue`}</div></div>
+      <span class="badge ${h.status === 'READY' ? 'ok' : 'info'}">${h.status === 'READY' ? 'Ready' : 'Waiting'}</span>
+      <button class="btn small icon danger" title="Leave the waitlist" data-my-leave="${esc(h.id)}">${icon('x')}</button></li>`).join('')
+    : `<li>${emptyState('users', 'You are not waiting for any book.')}</li>`;
+  const mail = me.notices.filter(n => n.channel === 'email');   // one copy per message is enough here
+  $('#portal-notices').innerHTML = mail.length ? mail.slice(0, 5).map(n => noticeHtml(n, false)).join('')
+    : `<li>${emptyState('bell', 'No messages yet.')}</li>`;
+  renderPortalBooks();
+}
+function renderPortalBooks() {
+  const { me, books } = state.portal;
+  const q = $('#portal-search').value.trim().toLowerCase();
+  const mineOpen = new Set(me.loans.filter(l => ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state)).map(l => l.bookId));
+  const queued = new Set(me.holds.filter(h => ['WAITING', 'READY'].includes(h.status)).map(h => h.bookId));
+  const list = books.filter(b => !q || (b.title + ' ' + b.author + ' ' + (b.isbn || '')).toLowerCase().includes(q.replace(/-/g, '')) ||
+    (b.title + ' ' + b.author).toLowerCase().includes(q)).slice(0, 30);
+  $('#portal-books').innerHTML = list.length ? list.map(b => {
+    let action;
+    if (mineOpen.has(b.id)) action = '<span class="badge primary">With you</span>';
+    else if (queued.has(b.id)) action = '<span class="badge info">On your waitlist</span>';
+    else if (b.available) action = `<button class="btn small primary" data-my-reserve="${esc(b.id)}">Reserve</button>`;
+    else action = `<button class="btn small" data-my-queue="${esc(b.id)}">Join waitlist${b.waitlist ? ` (${b.waitlist})` : ''}</button>`;
+    return `<li><div class="avatar" style="background:${gradient(b.title)}">${esc(initials(b.title))}</div>
+      <div class="grow"><b>${esc(b.title)}</b><div class="sub">${esc(b.author)} · ${b.year} · ${b.available ? (b.copies > 1 ? `${b.copiesFree} of ${b.copies} on the shelf` : 'on the shelf') : 'on loan'}</div></div>${action}</li>`;
+  }).join('') : `<li>${emptyState('book', 'No book matches.')}</li>`;
+}
+$('#portal-search').addEventListener('input', () => { if (state.portal) renderPortalBooks(); });
+$('#portal').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const actions = {
+    myRenew: async (id) => `Renewed, now due ${(await api('POST', `/api/me/loans/${id}/renew`)).dueDate}`,
+    myCancel: async (id) => { await api('POST', `/api/me/loans/${id}/cancel`); return 'Reservation cancelled'; },
+    myLeave: async (id) => { await api('DELETE', '/api/me/holds/' + id); return 'You left the waitlist'; },
+    myReserve: async (id) => `${(await api('POST', '/api/me/reservations', { bookId: id })).bookTitle} is reserved for you. Collect it at the desk.`,
+    myQueue: async (id) => { const h = await api('POST', '/api/me/holds', { bookId: id }); return `You are number ${h.position} on the waitlist`; },
+  };
+  const key = Object.keys(actions).find(k => b.dataset[k]);
+  if (!key) return;
+  try {
+    toast(await actions[key](b.dataset[key]));
+    await loadPortal();
+  } catch (ex) {
+    toast(ex.message, true);
+  }
+});
+
 $('#logout').addEventListener('click', async () => {
   try { await api('POST', '/api/auth/logout'); } catch (e) { /* already signed out */ }
   showLogin();
@@ -1009,7 +1344,7 @@ $('#logout').addEventListener('click', async () => {
 async function start() {
   try {
     const me = await api('GET', '/api/auth/me');
-    showUser(me.loginRequired ? me.username : '');
+    enterAs(me.loginRequired ? me : { username: '', role: 'LIBRARIAN' });
   } catch (e) {
     return;   // the login screen is showing
   }

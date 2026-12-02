@@ -8,6 +8,10 @@ import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.service.LibraryFacade;
+import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
+import edu.campus.library.domain.settings.TypeRules;
+import edu.campus.library.service.auth.AccountService;
 import edu.campus.library.service.auth.AuthService;
 import edu.campus.library.service.eligibility.LoanRefusedException;
 import edu.campus.library.web.Dtos.ActiveInput;
@@ -17,14 +21,19 @@ import edu.campus.library.web.Dtos.BookView;
 import edu.campus.library.web.Dtos.ErrorView;
 import edu.campus.library.web.Dtos.HoldInput;
 import edu.campus.library.web.Dtos.HoldView;
+import edu.campus.library.web.Dtos.NoticeView;
 import edu.campus.library.web.Dtos.LoanInput;
 import edu.campus.library.web.Dtos.LoginInput;
 import edu.campus.library.web.Dtos.LoanView;
 import edu.campus.library.web.Dtos.MemberInput;
 import edu.campus.library.web.Dtos.MemberView;
+import edu.campus.library.web.Dtos.PasswordInput;
 import edu.campus.library.web.Dtos.PaymentInput;
+import edu.campus.library.web.Dtos.SignUpInput;
 import edu.campus.library.web.Dtos.ReservationInput;
 import edu.campus.library.web.Dtos.ReservationView;
+import edu.campus.library.web.Dtos.RulesInput;
+import edu.campus.library.web.Dtos.SettingsInput;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -50,7 +59,7 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class ApiServer {
     /** Shown by /api/health; keep in step with pom.xml. */
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.3.0";
     private volatile String openApiJson;
 
     private final LibraryFacade library;
@@ -64,15 +73,22 @@ public class ApiServer {
 
     /** Optional: null means no login is required (tests, console demos). */
     private final AuthService auth;
+    /** Optional: stored accounts for sign-up, password change and staff accounts. */
+    private final AccountService accounts;
 
     public ApiServer(LibraryFacade library, String store) {
-        this(library, store, null);
+        this(library, store, null, null);
     }
 
     public ApiServer(LibraryFacade library, String store, AuthService auth) {
+        this(library, store, auth, null);
+    }
+
+    public ApiServer(LibraryFacade library, String store, AuthService auth, AccountService accounts) {
         this.library = library;
         this.store = store;
         this.auth = auth;
+        this.accounts = accounts;
         this.app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.staticFiles.add("/public", Location.CLASSPATH);
@@ -125,8 +141,75 @@ public class ApiServer {
                 ctx.json(Map.of("loginRequired", false));
                 return;
             }
-            String user = auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
-            ctx.json(Map.of("loginRequired", true, "username", user));
+            AuthService.Principal who = auth.sessionFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            ctx.json(principalView(who));
+        });
+        post("/api/auth/signup", ctx -> {
+            SignUpInput in = body(ctx, SignUpInput.class);
+            Account a = accountsOrFail().signUpMember(required(in.username(), "username"), required(in.password(), "password"),
+                    required(in.memberId(), "memberId"), required(in.email(), "email"));
+            ctx.status(201).json(accountView(a));
+        });
+        post("/api/auth/password", ctx -> {
+            AuthService.Principal who = auth == null ? null : auth.sessionFor(token(ctx)).orElse(null);
+            if (who == null) {
+                throw new NotLoggedInException();
+            }
+            PasswordInput in = body(ctx, PasswordInput.class);
+            accountsOrFail().changePassword(who.username(), in.oldPassword(), required(in.newPassword(), "newPassword"));
+            auth.logoutEverywhere(who.username());
+            String token = auth.login(who.username(), in.newPassword()).orElseThrow();
+            ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age="
+                    + auth.sessionLifetimeSeconds());
+            ctx.json(Map.of("changed", true, "token", token));
+        });
+
+        // member self-service: everything a member account may see is under /api/me
+        get("/api/me", ctx -> {
+            String memberId = myMemberId(ctx);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("member", memberView(library.member(memberId)));
+            out.put("loans", library.loans().stream().filter(l -> l.memberId().equals(memberId))
+                    .sorted(Comparator.comparing(Loan::createdOn).reversed()).map(this::loanView).toList());
+            out.put("holds", library.waitlistOf(memberId).stream().map(this::holdView).toList());
+            out.put("notices", library.noticesFor(memberId).stream().map(NoticeView::of).toList());
+            out.put("today", library.today().toString());
+            ctx.json(out);
+        });
+        get("/api/me/books", ctx -> {
+            myMemberId(ctx);
+            listBooks(ctx);
+        });
+        post("/api/me/reservations", ctx -> {
+            String bookId = required(body(ctx, HoldInput.class).bookId(), "bookId");
+            ctx.status(201).json(loanView(library.reserveBook(myMemberId(ctx), bookId)));
+        });
+        post("/api/me/loans/{id}/renew", ctx -> ctx.json(loanView(library.renew(myLoan(ctx).id()))));
+        post("/api/me/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(myLoan(ctx).id()))));
+        post("/api/me/holds", ctx -> {
+            String bookId = required(body(ctx, HoldInput.class).bookId(), "bookId");
+            ctx.status(201).json(holdView(library.joinWaitlist(myMemberId(ctx), bookId)));
+        });
+        delete("/api/me/holds/{id}", ctx -> {
+            String memberId = myMemberId(ctx);
+            boolean mine = library.waitlistOf(memberId).stream().anyMatch(h -> h.id().equals(ctx.pathParam("id")));
+            if (!mine) {
+                throw new NoSuchElementException("You have no waitlist entry " + ctx.pathParam("id"));
+            }
+            ctx.json(holdView(library.leaveWaitlist(ctx.pathParam("id"))));
+        });
+
+        // staff accounts (librarians only, see protect())
+        get("/api/accounts", ctx -> ctx.json(accountsOrFail().all().stream().map(ApiServer::accountView).toList()));
+        post("/api/accounts", ctx -> {
+            LoginInput in = body(ctx, LoginInput.class);
+            Account a = accountsOrFail().createLibrarian(required(in.username(), "username"), required(in.password(), "password"));
+            ctx.status(201).json(accountView(a));
+        });
+        delete("/api/accounts/{username}", ctx -> {
+            accountsOrFail().remove(ctx.pathParam("username"));
+            auth.logoutEverywhere(ctx.pathParam("username"));
+            ctx.status(204);
         });
 
         get("/api/stats", this::stats);
@@ -167,6 +250,8 @@ public class ApiServer {
         get("/api/books", this::listBooks);
         get("/api/books/{id}", ctx -> ctx.json(bookView(ctx.pathParam("id"))));
         post("/api/books", this::createBook);
+        get("/api/books/isbn/{isbn}", ctx -> ctx.json(bookView(library.findByIsbn(ctx.pathParam("isbn"))
+                .orElseThrow(() -> new NoSuchElementException("No book with ISBN " + ctx.pathParam("isbn"))).id())));
         put("/api/books/{id}", this::updateBook);
         delete("/api/books/{id}", ctx -> {
             library.deleteBook(ctx.pathParam("id"));
@@ -247,6 +332,36 @@ public class ApiServer {
         post("/api/loans/{id}/cancel", ctx -> ctx.json(loanView(library.cancelReservation(ctx.pathParam("id")))));
         post("/api/loans/overdue-scan", ctx -> ctx.json(library.scanOverdue().stream().map(this::loanView).toList()));
 
+        // full backup and restore (librarians only)
+        get("/api/backup", ctx -> {
+            ctx.header("Content-Disposition", "attachment; filename=\"campus-library-backup-" + library.today() + ".json\"");
+            ctx.json(BackupJson.of(library.backup()));
+        });
+        post("/api/restore", ctx -> {
+            library.restore(body(ctx, BackupJson.class).toBackup());
+            ctx.json(Map.of("restored", true, "books", library.catalogueEntries().size(),
+                    "members", library.members().size(), "loans", library.loans().size()));
+        });
+
+        // lending rules (librarians only)
+        get("/api/settings", ctx -> ctx.json(settingsView(library.settings())));
+        put("/api/settings", ctx -> {
+            SettingsInput in = body(ctx, SettingsInput.class);
+            ctx.json(settingsView(library.updateSettings(new LibrarySettings(
+                    rules(in.student(), "student"), rules(in.staff(), "staff"), required(in.fineLimit(), "fineLimit")))));
+        });
+        post("/api/settings/reset", ctx -> ctx.json(settingsView(library.resetSettings())));
+
+        // notices sent to members (overdue reminders, "your book is ready")
+        get("/api/notices", ctx -> {
+            String memberId = ctx.queryParam("memberId");
+            String channel = ctx.queryParam("channel");
+            ctx.json((memberId == null ? library.notices() : library.noticesFor(memberId)).stream()
+                    .filter(n -> channel == null || n.channel().equalsIgnoreCase(channel))
+                    .map(NoticeView::of)
+                    .toList());
+        });
+
         // waitlist (holds on books that are out)
         get("/api/holds", ctx -> {
             String bookId = ctx.queryParam("bookId");
@@ -266,6 +381,13 @@ public class ApiServer {
         // rooms and reservations (create, read, delete, undo)
         get("/api/rooms", ctx -> ctx.json(library.rooms()));
         get("/api/reservations", ctx -> {
+            String from = ctx.queryParam("from");
+            if (from != null) {
+                LocalDate start = date(from);
+                LocalDate end = date(orDefault(ctx.queryParam("to"), start.plusDays(6).toString()));
+                ctx.json(library.reservationsBetween(start, end).stream().map(this::reservationView).toList());
+                return;
+            }
             LocalDate day = date(orDefault(ctx.queryParam("date"), library.today().toString()));
             ctx.json(library.reservationsOn(day).stream().map(this::reservationView).toList());
         });
@@ -278,7 +400,12 @@ public class ApiServer {
         get("/api/undo", ctx -> ctx.json(library.undoHistory()));
 
         // activity and simulated clock
-        get("/api/activity", ctx -> ctx.json(library.activity()));
+        get("/api/activity", ctx -> ctx.json(filteredActivity(ctx)));
+        get("/api/export/activity.csv", ctx -> csv(ctx, "activity.csv", List.of("date", "type", "details"),
+                filteredActivity(ctx).stream().map(line -> {
+                    String[] p = line.split(" ", 3);
+                    return List.<Object>of(p[0], p.length > 1 ? p[1] : "", p.length > 2 ? p[2] : "");
+                }).toList()));
         get("/api/clock", ctx -> ctx.json(Map.of("today", library.today().toString())));
         post("/api/clock/advance", ctx -> {
             AdvanceInput in = body(ctx, AdvanceInput.class);
@@ -294,8 +421,114 @@ public class ApiServer {
                     || ctx.path().equals("/api/openapi.json")) {
                 return;
             }
-            auth.userFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            AuthService.Principal who = auth.sessionFor(token(ctx)).orElseThrow(NotLoggedInException::new);
+            ctx.attribute("who", who);
+            if (!who.isLibrarian() && !ctx.path().startsWith("/api/me")) {
+                throw new SecurityException("This part of the library is for librarians");
+            }
         });
+    }
+
+    /** The member behind a member session; librarians and servers without login have none. */
+    private static String myMemberId(Context ctx) {
+        AuthService.Principal who = ctx.attribute("who");
+        if (who == null) {
+            throw new NotLoggedInException("Sign in with a member account to see your own loans");
+        }
+        if (who.memberId() == null) {
+            throw new IllegalArgumentException("This is a librarian account; /api/me is for member accounts");
+        }
+        return who.memberId();
+    }
+
+    /** A loan of the signed-in member; someone else's loan is reported as not found. */
+    private Loan myLoan(Context ctx) {
+        String memberId = myMemberId(ctx);
+        Loan l = library.loan(ctx.pathParam("id"));
+        if (!l.memberId().equals(memberId)) {
+            throw new NoSuchElementException("You have no loan " + ctx.pathParam("id"));
+        }
+        return l;
+    }
+
+    private static TypeRules rules(RulesInput in, String who) {
+        if (in == null) {
+            throw new IllegalArgumentException("Missing field: " + who);
+        }
+        return new TypeRules(required(in.loanDays(), who + ".loanDays"), required(in.maxLoans(), who + ".maxLoans"),
+                required(in.finePerDay(), who + ".finePerDay"), required(in.graceDays(), who + ".graceDays"),
+                required(in.fineCap(), who + ".fineCap"));
+    }
+
+    private static Map<String, Object> rulesView(TypeRules r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("loanDays", r.loanDays());
+        m.put("maxLoans", r.maxLoans());
+        m.put("finePerDay", r.finePerDay().toPlainString());
+        m.put("graceDays", r.graceDays());
+        m.put("fineCap", r.fineCap().toPlainString());
+        return m;
+    }
+
+    private static Map<String, Object> settingsView(LibrarySettings s) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("student", rulesView(s.student()));
+        m.put("staff", rulesView(s.staff()));
+        m.put("fineLimit", s.fineLimit().toPlainString());
+        return m;
+    }
+
+    /** Activity lines ("date TYPE details"), filtered by ?type=, ?q= and a ?from=/?to= date range. */
+    private List<String> filteredActivity(Context ctx) {
+        String type = ctx.queryParam("type");
+        String q = ctx.queryParam("q");
+        String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+        LocalDate from = ctx.queryParam("from") == null ? null : date(ctx.queryParam("from"));
+        LocalDate to = ctx.queryParam("to") == null ? null : date(ctx.queryParam("to"));
+        return library.activity().stream().filter(line -> {
+            String[] p = line.split(" ", 3);
+            if (type != null && !type.isBlank() && (p.length < 2 || !p[1].equalsIgnoreCase(type))) {
+                return false;
+            }
+            if (!needle.isEmpty() && !line.toLowerCase(Locale.ROOT).contains(needle)) {
+                return false;
+            }
+            if (from != null || to != null) {
+                LocalDate day;
+                try {
+                    day = LocalDate.parse(p[0]);
+                } catch (java.time.format.DateTimeParseException e) {
+                    return false;
+                }
+                return (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to));
+            }
+            return true;
+        }).toList();
+    }
+
+    private AccountService accountsOrFail() {
+        if (accounts == null) {
+            throw new IllegalStateException("Accounts are switched off on this server (started with --no-login)");
+        }
+        return accounts;
+    }
+
+    private static Map<String, Object> accountView(Account a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("username", a.username());
+        m.put("role", a.role().name());
+        m.put("memberId", a.memberId());
+        m.put("createdOn", a.createdOn().toString());
+        return m;
+    }
+
+    private static Map<String, Object> principalView(AuthService.Principal who) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("loginRequired", true);
+        m.put("username", who.username());
+        m.put("role", who.role().name());
+        m.put("memberId", who.memberId());
+        return m;
     }
 
     private void login(Context ctx) {
@@ -308,7 +541,9 @@ public class ApiServer {
                 .orElseThrow(() -> new NotLoggedInException("Wrong username or password"));
         ctx.header("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age="
                 + auth.sessionLifetimeSeconds());
-        ctx.json(Map.of("username", in.username().trim().toLowerCase(Locale.ROOT), "token", token));
+        Map<String, Object> out = principalView(auth.sessionFor(token).orElseThrow());
+        out.put("token", token);
+        ctx.json(out);
     }
 
     /** The session token from the cookie, or from an "Authorization: Bearer ..." header for API clients. */
@@ -360,13 +595,15 @@ public class ApiServer {
     private void listBooks(Context ctx) {
         String q = ctx.queryParam("q");
         String needle = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+        String digits = needle.replaceAll("[\\s-]", "");
         String available = ctx.queryParam("available");
         List<BookView> books = library.catalogueEntries().stream()
                 .filter(e -> needle.isEmpty()
                         || e.book().title().toLowerCase(Locale.ROOT).contains(needle)
                         || e.book().author().toLowerCase(Locale.ROOT).contains(needle)
-                        || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle))
-                .map(e -> BookView.of(e, library.isAvailable(e.book().id()), library.waitlistFor(e.book().id()).size()))
+                        || e.sectionPath().toLowerCase(Locale.ROOT).contains(needle)
+                        || (digits.length() >= 4 && e.book().isbn().toLowerCase(Locale.ROOT).contains(digits)))
+                .map(e -> BookView.of(e, library.copiesFree(e.book().id()), library.waitlistFor(e.book().id()).size()))
                 .filter(v -> available == null || v.available() == Boolean.parseBoolean(available))
                 .toList();
         String sort = ctx.queryParam("sort");
@@ -398,13 +635,17 @@ public class ApiServer {
     private void createBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
         Book b = library.addBook(required(in.section(), "section"), in.title(), in.author(), required(in.year(), "year"),
-                in.description(), in.coverUrl());
+                in.description(), in.coverUrl(), in.isbn(), in.copies() == null ? 1 : in.copies());
         ctx.status(201).json(bookView(b.id()));
     }
 
     private void updateBook(Context ctx) {
         BookInput in = body(ctx, BookInput.class);
         Book b = library.updateBook(ctx.pathParam("id"), in.title(), in.author(), required(in.year(), "year"));
+        if (in.isbn() != null || in.copies() != null) {
+            library.setBookStock(b.id(), in.isbn() != null ? in.isbn() : b.isbn(),
+                    in.copies() != null ? in.copies() : b.copies());
+        }
         if (in.description() != null || in.coverUrl() != null) {
             library.setBookDetails(b.id(), in.description() != null ? in.description() : b.description(),
                     in.coverUrl() != null ? in.coverUrl() : b.coverUrl());
@@ -476,7 +717,7 @@ public class ApiServer {
                 .filter(e -> e.book().id().equals(bookId))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("No book " + bookId));
-        return BookView.of(entry, library.isAvailable(bookId), library.waitlistFor(bookId).size());
+        return BookView.of(entry, library.copiesFree(bookId), library.waitlistFor(bookId).size());
     }
 
     private String titleOf(String bookId) {

@@ -153,5 +153,43 @@ class SqliteRepositoryTest extends RepositoryContractTest {
         Book back = new SqliteRepositoryFactory(old).catalog().loadRoot().books().findFirst().orElseThrow();
         assertEquals("Sapiens", back.title());
         assertEquals("", back.description());
+        assertEquals("", back.isbn());
+        assertEquals(1, back.copies(), "older files mean one copy");
+    }
+
+    @Test
+    void accountsArePersisted() {
+        factory().accounts().save(new edu.campus.library.domain.account.Account("aigerim", "pbkdf2$hash",
+                edu.campus.library.domain.account.Role.MEMBER, "M-1", DAY));
+        factory().accounts().save(new edu.campus.library.domain.account.Account("dana", "pbkdf2$other",
+                edu.campus.library.domain.account.Role.LIBRARIAN, null, DAY));
+        var back = reopen().accounts().findById("aigerim").orElseThrow();
+        assertEquals("M-1", back.memberId());
+        assertEquals(edu.campus.library.domain.account.Role.MEMBER, back.role());
+        assertEquals(null, reopen().accounts().findById("dana").orElseThrow().memberId());
+    }
+
+    @Test
+    void isbnAndCopiesArePersisted() {
+        Section root = new Section("Catalogue");
+        root.add(new Book("B-1", "Design Patterns", "Gamma", 1994, "", "", "9780201633610", 3));
+        factory().catalog().saveRoot(root);
+        Book back = reopen().catalog().loadRoot().books().findFirst().orElseThrow();
+        assertEquals("9780201633610", back.isbn());
+        assertEquals(3, back.copies());
+    }
+
+    @Test
+    void settingsArePersisted() {
+        var d = edu.campus.library.domain.settings.LibrarySettings.defaults();
+        var changed = new edu.campus.library.domain.settings.LibrarySettings(
+                new edu.campus.library.domain.settings.TypeRules(21, 4, new java.math.BigDecimal("0.75"), 1, new java.math.BigDecimal("15.00")),
+                d.staff(), new java.math.BigDecimal("3.50"));
+        factory().settings().save(changed);
+        var back = reopen().settings().findById("library").orElseThrow();
+        assertEquals(21, back.student().loanDays());
+        assertEquals(new java.math.BigDecimal("0.75"), back.student().finePerDay());
+        assertEquals(new java.math.BigDecimal("3.50"), back.fineLimit());
+        assertEquals(10, back.staff().maxLoans());
     }
 }

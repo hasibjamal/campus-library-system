@@ -19,23 +19,52 @@ const loans = [], res = [], undo = [], log = [];
 const holds = id => loans.some(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state));
 const waitlist = [];
 const openHolds = id => waitlist.filter(h => h.bookId === id && ['WAITING', 'READY'].includes(h.status));
-const bookView = b => ({ ...b, available: !holds(b.id), waitlist: openHolds(b.id).length });
+const outCount = id => loans.filter(l => l.bookId === id && ['RESERVED', 'BORROWED', 'OVERDUE'].includes(l.state)).length;
+const bookView = b => { const copies = b.copies || 1, free = Math.max(0, copies - outCount(b.id));
+  return { ...b, copies, copiesFree: free, available: free > 0, waitlist: openHolds(b.id).length }; };
 const holdView = h => ({ ...h, bookTitle: (books.find(b => b.id === h.bookId) || {}).title, memberName: (members.find(m => m.id === h.memberId) || {}).name,
   position: openHolds(h.bookId).indexOf(h) + 1 });
 const memberView = m => ({ ...m, activeLoans: loans.filter(l => l.memberId === m.id && ['RESERVED','BORROWED','OVERDUE'].includes(l.state)).length });
 const loanView = l => ({ ...l, bookTitle: (books.find(b => b.id === l.bookId) || {}).title, memberName: members.find(m => m.id === l.memberId).name, daysLate: 0 });
 const calls = [];
 let m0;
-let signedIn = true;
+const notices = [], restores = [];
+const defaultSettings = { student: { loanDays: 14, maxLoans: 3, finePerDay: '0.50', graceDays: 0, fineCap: '20.00' },
+  staff: { loanDays: 28, maxLoans: 10, finePerDay: '0.25', graceDays: 2, fineCap: '10.00' }, fineLimit: '5.00' };
+let settings = JSON.parse(JSON.stringify(defaultSettings));
+const accounts = [{ username: 'librarian', role: 'LIBRARIAN', memberId: null, createdOn: '2026-08-01' },
+  { username: 'aigerim', role: 'MEMBER', memberId: 'M-1', createdOn: '2026-08-20' }];
+const rangeCalls = [];
+let signedIn = true, passwordChanges = 0, who = 'librarian';
 const reportCalls = [];
 function handle(method, path, body) {
   calls.push(method + ' ' + path);
   const [p, q] = path.split('?');
   const json = (status, data) => ({ status, data });
-  if (p === '/api/auth/me') return signedIn ? json(200, { username: 'librarian', loginRequired: true }) : json(401, { error: 'Please sign in' });
-  if (p === '/api/auth/login') { if (body.password !== 'library123') return json(401, { error: 'Wrong username or password' }); signedIn = true; return json(200, { username: body.username }); }
+  if (p === '/api/auth/me') return signedIn ? json(200, { username: who, role: who === 'aigerim' ? 'MEMBER' : 'LIBRARIAN', memberId: who === 'aigerim' ? 'M-1' : null, loginRequired: true }) : json(401, { error: 'Please sign in' });
+  if (p === '/api/auth/login') {
+    const okPass = body.username === 'aigerim' ? 'reading-rocks' : 'library123';
+    if (body.password !== okPass) return json(401, { error: 'Wrong username or password' });
+    signedIn = true; who = body.username;
+    return json(200, { username: who, role: who === 'aigerim' ? 'MEMBER' : 'LIBRARIAN', memberId: who === 'aigerim' ? 'M-1' : null, token: 't' });
+  }
+  if (p === '/api/auth/signup') {
+    const m = members.find(x => x.id === body.memberId && x.email === body.email);
+    if (!m) return json(400, { error: 'Member id and e-mail do not match our records' });
+    return json(201, { username: body.username, role: 'MEMBER', memberId: m.id });
+  }
+  if (p === '/api/auth/password') { if (body.oldPassword !== 'library123') return json(400, { error: 'The current password is wrong' }); passwordChanges++; return json(200, { changed: true, token: 't' }); }
   if (p === '/api/auth/logout') { signedIn = false; return json(204, null); }
   if (!signedIn) return json(401, { error: 'Please sign in' });
+  if (who === 'aigerim' && !p.startsWith('/api/me')) return json(403, { error: 'This part of the library is for librarians' });
+  if (p === '/api/me') return json(200, { member: memberView(members[0]), today, loans: loans.filter(l => l.memberId === 'M-1').map(loanView),
+    holds: waitlist.filter(h => h.memberId === 'M-1').map(holdView), notices: notices.filter(n => n.memberId === 'M-1').reverse() });
+  if (p === '/api/me/books') return json(200, books.map(bookView));
+  if (p === '/api/me/reservations') { const l = { id: 'L-' + (++seq), bookId: body.bookId, memberId: 'M-1', state: 'RESERVED', dueDate: null, fine: '0.00', renewals: 0 }; loans.push(l); return json(201, loanView(l)); }
+  if ((m0 = p.match(/^\/api\/me\/loans\/(L-\d+)\/renew$/))) { const l = loans.find(x => x.id === m0[1]); l.dueDate = '2026-09-29'; l.renewals = 1; return json(200, loanView(l)); }
+  if ((m0 = p.match(/^\/api\/me\/loans\/(L-\d+)\/cancel$/))) { const l = loans.find(x => x.id === m0[1]); l.state = 'CANCELLED'; return json(200, loanView(l)); }
+  if (p === '/api/me/holds') { const h = { id: 'H-' + (++seq), bookId: body.bookId, memberId: 'M-1', joinedOn: today, status: 'WAITING', readyOn: null }; waitlist.push(h); return json(201, holdView(h)); }
+  if ((m0 = p.match(/^\/api\/me\/holds\/(H-\d+)$/))) { const h = waitlist.find(x => x.id === m0[1]); h.status = 'CANCELLED'; return json(200, holdView(h)); }
   if (p === '/api/holds' && method === 'GET') { const b = new URLSearchParams(q).get('bookId'); return json(200, openHolds(b).map(holdView)); }
   if (p === '/api/holds' && method === 'POST') {
     if (!holds(body.bookId)) return json(409, { error: 'The book is on the shelf' });
@@ -53,6 +82,20 @@ function handle(method, path, body) {
       busiestRooms: [{ roomId: 'RM-1', roomName: 'Study Room A', bookings: 2, hours: 5 }, { roomId: 'RM-2', roomName: 'Study Room B', bookings: 0, hours: 0 }],
       topReaders: members.slice(0, 2).map((m, i) => ({ memberId: m.id, name: m.name, loans: 3 - i })) });
   }
+  if (p === '/api/restore') { restores.push(body); return json(200, { restored: true, books: 2, members: (body.members || []).length, loans: 0 }); }
+  if (p === '/api/settings' && method === 'GET') return json(200, settings);
+  if (p === '/api/settings' && method === 'PUT') {
+    if (body.student.loanDays < 1) return json(400, { error: 'Loan days must be between 1 and 365' });
+    settings = { ...body, fineLimit: Number(body.fineLimit).toFixed(2) }; return json(200, settings);
+  }
+  if (p === '/api/settings/reset') { settings = JSON.parse(JSON.stringify(defaultSettings)); return json(200, settings); }
+  if (p === '/api/notices') return json(200, notices.slice().reverse());
+  if (p === '/api/accounts' && method === 'GET') return json(200, accounts);
+  if (p === '/api/accounts' && method === 'POST') {
+    if ((body.password || '').length < 8) return json(400, { error: 'Password must be at least 8 characters' });
+    const a = { username: body.username, role: 'LIBRARIAN', memberId: null, createdOn: today }; accounts.push(a); return json(201, a);
+  }
+  if ((m0 = p.match(/^\/api\/accounts\/(.+)$/)) && method === 'DELETE') { accounts.splice(accounts.findIndex(a => a.username === m0[1]), 1); return json(204, null); }
   if (p === '/api/health') return json(200, { status: 'ok', store: 'sqlite', today });
   if (p === '/api/stats') return json(200, { today, books: books.length, available: books.filter(b => !holds(b.id)).length, members: members.length,
      borrowed: loans.filter(l => l.state === 'BORROWED').length, reserved: loans.filter(l => l.state === 'RESERVED').length,
@@ -72,6 +115,7 @@ function handle(method, path, body) {
   if ((m = p.match(/^\/api\/books\/(B-\d+)$/))) {
     const b = books.find(x => x.id === m[1]);
     if (method === 'PUT') { Object.assign(b, { title: body.title, author: body.author, year: body.year });
+      if (body.copies !== undefined) b.copies = body.copies; if (body.isbn !== undefined) b.isbn = body.isbn.replace(/[\s-]/g, '');
       if (body.description !== undefined) b.description = body.description; if (body.coverUrl !== undefined) b.coverUrl = body.coverUrl; return json(200, bookView(b)); }
     if (method === 'DELETE') { if (holds(b.id)) return json(409, { error: 'Book is on loan' }); books.splice(books.indexOf(b), 1); return json(204); }
   }
@@ -102,6 +146,10 @@ function handle(method, path, body) {
   }
   if (p === '/api/loans/overdue-scan') return json(200, []);
   if (p === '/api/rooms') return json(200, [{ id: 'RM-1', name: 'Study Room A', capacity: 4, staffOnly: false }, { id: 'RM-3', name: 'Faculty Seminar Room', capacity: 20, staffOnly: true }]);
+  if (p === '/api/reservations' && method === 'GET' && new URLSearchParams(q).get('from')) {
+    const sp = new URLSearchParams(q); rangeCalls.push(sp.get('from') + '..' + sp.get('to'));
+    return json(200, res.filter(r => r.date >= sp.get('from') && r.date <= sp.get('to')));
+  }
   if (p === '/api/reservations' && method === 'GET') { const d = new URLSearchParams(q || '').get('date'); return json(200, res.filter(r => r.date === d)); }
   if (p === '/api/reservations' && method === 'POST') {
     if (body.roomId === 'RM-3') return json(403, { error: 'Room Faculty Seminar Room is for staff only' });
@@ -441,6 +489,100 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('period switch', reportCalls[reportCalls.length - 1] === 3 && $$('#report-loans .column').length === 3 && $('#report-months [data-months="3"]').classList.contains('on'));
   check('period label', $('#report-period').textContent.startsWith('2026-07-01'));
 
+  // notices
+  click($('#nav [data-view="notices"]')); await tick(); await tick();
+  check('empty notices page', $('#notice-list').textContent.includes('No notices sent yet'));
+  notices.push({ number: 1, date: '2026-09-01', channel: 'email', memberId: 'M-1', memberName: 'Aigerim', subject: 'Overdue: Design Patterns', body: 'Please return it.' },
+    { number: 2, date: '2026-09-01', channel: 'sms', memberId: 'M-1', memberName: 'Aigerim', subject: 'Overdue: Design Patterns', body: 'Please return it.' },
+    { number: 3, date: '2026-09-02', channel: 'email', memberId: 'M-1001', memberName: 'Nur Alieva', subject: 'Your book is ready', body: 'Collect it at the desk.' });
+  click($('#undo')); await tick(); await tick();
+  check('notices listed newest first', $$('#notice-list li').length === 3 && $('#notice-list li').textContent.includes('Your book is ready'));
+  click($('#notice-channel [data-channel="sms"]'));
+  check('notices by channel', $$('#notice-list li').length === 1 && $('#notice-count').textContent === '1 notice');
+  click($('#notice-channel [data-channel=""]'));
+  $('#notice-search').value = 'nur'; $('#notice-search').dispatchEvent(new w.Event('input'));
+  check('notices search', $$('#notice-list li').length === 1 && $('#notice-list').textContent.includes('Nur Alieva'));
+  $('#notice-search').value = ''; $('#notice-search').dispatchEvent(new w.Event('input'));
+
+  // settings
+  click($('#nav [data-view="settings"]')); await tick(); await tick();
+  check('settings form filled', $('#set-student-loanDays').value === '14' && $('#set-staff-maxLoans').value === '10' && $('#set-fineLimit').value === '5.00');
+  $('#set-student-loanDays').value = '0';
+  $('#settings-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('settings error shown', !$('#settings-error').hidden && $('#settings-error').textContent.includes('between 1 and 365'));
+  $('#set-student-loanDays').value = '21';
+  $('#settings-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('settings saved', settings.student.loanDays === 21 && lastToast().includes('rules saved') && $('#settings-error').hidden);
+  click($('#settings-reset')); submitModal(); await tick(); await tick();
+  check('settings reset', $('#set-student-loanDays').value === '14' && settings.student.loanDays === 14);
+
+  // activity filters
+  click($('#nav [data-view="activity"]'));
+  log.push('2026-09-01 BORROWED loan=L-1 member=M-1 book=B-1', '2026-09-02 RETURNED loan=L-1 member=M-1 book=B-1', '2026-09-02 BORROWED loan=L-2 member=M-1001 book=B-2');
+  click($('#undo')); await tick(); await tick();
+  $('#activity-type').value = 'BORROWED'; $('#activity-type').dispatchEvent(new w.Event('change'));
+  check('activity by type', $$('#activity li').every(li => li.textContent.includes('borrowed')) && $('#activity-count').textContent.includes(' of '));
+  $('#activity-search').value = 'M-1001'; $('#activity-search').dispatchEvent(new w.Event('input'));
+  check('activity search', $$('#activity li').length === 1);
+  check('activity csv link follows filters', $('#export-activity').getAttribute('href') === '/api/export/activity.csv?type=BORROWED&q=m-1001');
+  $('#activity-type').value = ''; $('#activity-type').dispatchEvent(new w.Event('change'));
+  $('#activity-search').value = ''; $('#activity-search').dispatchEvent(new w.Event('input'));
+  check('activity filters cleared', $('#export-activity').getAttribute('href') === '/api/export/activity.csv' && $('#activity-count').textContent === 'Every loan event');
+
+  // backup and restore
+  check('backup download link', $('#download-backup').getAttribute('href') === '/api/backup' && $('#download-backup').hasAttribute('download'));
+  const fakeFile = (text) => ({ text: async () => text });
+  const restoresBefore = restores.length;
+  const pick = (text) => { Object.defineProperty($('#restore-file'), 'files', { value: [fakeFile(text)], configurable: true });
+    $('#restore-file').dispatchEvent(new w.Event('change')); };
+  pick('not json'); await tick();
+  check('restore refuses non-JSON', lastToast().includes('not JSON') && restores.length === restoresBefore);
+  pick('{"app":"campus-library","format":1,"takenOn":"2026-09-01","members":[{"id":"M-1"}],"loans":[]}'); await tick();
+  check('restore asks first', !$('#modal').hidden && $('#modal-body').textContent.includes('1 members'));
+  submitModal(); await tick(); await tick();
+  check('restore sent', restores.length === restoresBefore + 1 && lastToast().includes('Backup restored'));
+
+  // staff accounts
+  click($('#nav [data-view="accounts"]')); await tick(); await tick();
+  check('accounts page lists logins', $$('#account-rows tr').length === 2 && $('#account-rows').textContent.includes('Member') && $('#account-rows').textContent.includes('you'));
+  click($('#open-add-librarian'));
+  setField('username', 'dana'); setField('password', 'short'); submitModal(); await tick();
+  check('librarian password rule shown', $('#modal-error').textContent.includes('8 characters'));
+  setField('password', 'desk-shift-2'); submitModal(); await tick(); await tick();
+  check('librarian added', lastToast().includes('dana created') && $$('#account-rows tr').length === 3);
+  click($('#account-rows [data-remove-account="dana"]')); submitModal(); await tick(); await tick();
+  check('account removed', lastToast().includes('Removed dana') && $$('#account-rows tr').length === 2);
+
+  // ISBN and copies
+  click($('#nav [data-view="books"]'));
+  click($('#book-grid [data-edit-book="B-1"]'));
+  check('book form has isbn and copies', !!$('#modal-body [name="isbn"]') && $('#modal-body [name="copies"]').value === '1');
+  setField('isbn', '978-0-201-63361-0'); setField('copies', '3'); submitModal(); await tick(); await tick();
+  check('copies shown on the card', $('#book-grid').textContent.includes('Available · 3/3'));
+  $('#book-search').value = '63361'; $('#book-search').dispatchEvent(new w.Event('input'));
+  check('search by isbn', $$('.book').length === 1 && $('.book').textContent.includes('Design Patterns'));
+  $('#book-search').value = ''; $('#book-search').dispatchEvent(new w.Event('input'));
+  click($('#book-grid [data-book-details="B-1"]'));
+  check('details show copies and isbn', $('#modal-body').textContent.includes('3 of 3 on the shelf') && $('#modal-body').textContent.includes('9780201633610'));
+  $('#modal-form [data-close].btn').click();
+
+  // week calendar
+  const isoPlus = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const monday = (() => { const d = new Date(today + 'T00:00:00Z'); return isoPlus(today, -((d.getUTCDay() + 6) % 7)); })();
+  click($('#nav [data-view="rooms"]'));
+  res.push({ id: 'R-801', roomId: 'RM-1', roomName: 'Study Room A', memberId: 'M-1', date: isoPlus(monday, 2), startHour: 9, endHour: 11, purpose: 'group work' });
+  click($('#day-today')); await tick(); await tick();
+  click($('#room-mode [data-mode="week"]')); await tick(); await tick();
+  check('week view asks for Monday to Sunday', rangeCalls[rangeCalls.length - 1] === monday + '..' + isoPlus(monday, 6));
+  check('week has seven days', $$('#schedule .week-day').length === 7 && $('#schedule .week-day.today') !== null);
+  check('booking in its day', $$('#schedule .week-day')[2].textContent.includes('Study Room A') && $$('#schedule .week-day')[2].textContent.includes('09–11'));
+  click($('#day-next')); await tick(); await tick(); await tick();
+  check('next week', rangeCalls[rangeCalls.length - 1] === isoPlus(monday, 7) + '..' + isoPlus(monday, 13));
+  click($('#day-prev')); await tick(); await tick(); await tick();
+  click($$('#schedule [data-week-day]')[2]); await tick(); await tick();
+  check('click a day opens it', $('#room-date').value === isoPlus(monday, 2) && $('#room-mode [data-mode="day"]').classList.contains('on'));
+  res.pop(); click($('#day-today')); await tick(); await tick();
+
   // sign-in
   check('signed-in name shown', $('#user-name').textContent === 'librarian' && $('#login-screen').hidden);
   click($('#logout')); await tick();
@@ -450,6 +592,53 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('wrong password message', !$('#login-error').hidden && $('#login-error').textContent.includes('Wrong'));
   $('#login-pass').value = 'library123';
   $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  // sign-up and password change
+  click($('#logout')); await tick();
+  click($('#show-signup'));
+  check('sign-up form shown', !$('#signup-form').hidden && $('#login-form').hidden);
+  $('#signup-member').value = 'M-1'; $('#signup-user').value = 'aigerim'; $('#signup-email').value = 'wrong@x.edu'; $('#signup-pass').value = 'short';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up checks password length', $('#signup-error').textContent.includes('8 characters'));
+  $('#signup-pass').value = 'reading-rocks';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up shows server error', $('#signup-error').textContent.includes('do not match'));
+  $('#signup-email').value = 'a@campus.edu';
+  $('#signup-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick();
+  check('sign-up done, back to sign-in', !$('#login-form').hidden && $('#login-user').value === 'aigerim' && !$('#login-ok').hidden);
+  $('#login-user').value = 'librarian'; $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  click($('#change-password'));
+  setField('oldPassword', 'library123'); setField('newPassword', 'brand-new-pass'); setField('confirm', 'different-pass');
+  submitModal(); await tick();
+  check('password confirm must match', !$('#modal').hidden && $('#modal-error').textContent.includes('different'));
+  setField('confirm', 'brand-new-pass'); submitModal(); await tick(); await tick();
+  check('password changed', $('#modal').hidden && passwordChanges === 1 && lastToast().includes('Password changed'));
+  // member portal
+  click($('#logout')); await tick();
+  loans.push({ id: 'L-950', bookId: 'B-1', memberId: 'M-1', state: 'BORROWED', dueDate: '2026-09-15', fine: '0.00', renewals: 0 });
+  $('#login-user').value = 'aigerim'; $('#login-pass').value = 'reading-rocks';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick(); await tick();
+  check('member sees the portal, not the desk', !$('#portal').hidden && $('.app').hidden && $('#portal-hello').textContent.includes('M-1'));
+  check('portal messages show e-mails only', $$('#portal-notices li').length === 1 && $('#portal-notices').textContent.includes('Overdue'));
+  check('portal kpis', $$('#portal-kpis .kpi').length === 4 && $('#portal-kpis').textContent.includes('Books with me'));
+  check('portal shows own loan', $('#portal-loans').textContent.includes('Design Patterns') && !!$('#portal [data-my-renew="L-950"]'));
+  click($('#portal [data-my-renew="L-950"]')); await tick(); await tick(); await tick();
+  check('member renews', lastToast().includes('Renewed, now due 2026-09-29'));
+  check('book on loan offers waitlist or shows with you', $('#portal-books').textContent.includes('With you'));
+  $('#portal-search').value = 'sapiens'; $('#portal-search').dispatchEvent(new w.Event('input'));
+  check('portal search', $$('#portal-books li').length === 1 && !!$('#portal [data-my-reserve="B-2"]'));
+  click($('#portal [data-my-reserve="B-2"]')); await tick(); await tick(); await tick();
+  check('member reserves', lastToast().includes('reserved for you') && !!$('#portal [data-my-cancel]'));
+  click($('#portal [data-my-cancel]')); await tick(); await tick(); await tick();
+  check('member cancels reservation', lastToast().includes('Reservation cancelled'));
+  check('no librarian calls from the portal', !calls.slice(-12).some(c => / \/api\/(books|stats|members)/.test(c)));
+  $('#portal-search').value = ''; $('#portal-search').dispatchEvent(new w.Event('input'));
+  loans.splice(loans.findIndex(l => l.id === 'L-950'), 1);
+  click($('#portal-logout')); await tick();
+  check('member signs out', !$('#login-screen').hidden);
+  $('#login-user').value = 'librarian'; $('#login-pass').value = 'library123';
+  $('#login-form').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await tick(); await tick();
+  check('librarian back at the desk', $('#portal').hidden && !$('.app').hidden);
   check('sign in hides login', $('#login-screen').hidden && $('#user-name').textContent === 'librarian');
 
   // API reference page
@@ -463,7 +652,7 @@ const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
   check('docs list every operation', d$$('details.op').length === totalOps && totalOps >= 48);
   check('docs show version', d$('#api-version').textContent === 'v' + openapi.info.version);
   d$('#filter').value = 'hold'; d$('#filter').dispatchEvent(new docs.window.Event('input'));
-  check('docs filter', d$$('details.op').length === 3 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
+  check('docs filter', d$$('details.op').length === 5 && d$$('details.op').every(x => x.dataset.path.includes('hold')));
   d$('#filter').value = ''; d$('#filter').dispatchEvent(new docs.window.Event('input'));
   d$('#tags [data-tag="Loans"]').dispatchEvent(new docs.window.MouseEvent('click', { bubbles: true }));
   check('docs tag chip', d$$('section.group').length === 1 && d$('section.group h2').textContent === 'Loans');

@@ -68,8 +68,7 @@ public class CatalogService {
 
     public Book updateBook(String bookId, String title, String author, int year) {
         Book current = getBook(bookId);
-        Book updated = new Book(current.id(), required(title, "Title"), required(author, "Author"), year,
-                current.description(), current.coverUrl());
+        Book updated = current.withBasics(required(title, "Title"), required(author, "Author"), year);
         Section root = root();
         root.replaceBook(updated);
         repository.saveRoot(root);
@@ -91,6 +90,67 @@ public class CatalogService {
         String cover = cleanCover(coverUrl);
         Book added = addBook(sectionPath, title, author, year);
         return text.isEmpty() && cover.isEmpty() ? added : setDetails(added.id(), text, cover);
+    }
+
+    public static final int MAX_COPIES = 99;
+
+    /**
+     * Sets the ISBN and the number of copies. The ISBN may be typed with dashes or spaces; it is
+     * stored as digits (plus a final X for ISBN-10) and must have a valid check digit and be unique.
+     */
+    public Book setStock(String bookId, String isbn, int copies) {
+        Book current = getBook(bookId);
+        String clean = cleanIsbn(isbn);
+        if (!clean.isEmpty()) {
+            root().books().filter(b -> clean.equals(b.isbn()) && !b.id().equals(bookId)).findFirst().ifPresent(b -> {
+                throw new IllegalStateException("ISBN " + clean + " already belongs to " + b.id() + " \"" + b.title()
+                        + "\"; add copies to that book instead");
+            });
+        }
+        checkCopies(copies);
+        Book updated = current.withStock(clean, copies);
+        Section root = root();
+        root.replaceBook(updated);
+        repository.saveRoot(root);
+        return updated;
+    }
+
+    public Optional<Book> findByIsbn(String isbn) {
+        String clean = cleanIsbn(isbn);
+        return clean.isEmpty() ? Optional.empty() : root().books().filter(b -> clean.equals(b.isbn())).findFirst();
+    }
+
+    public static void checkCopies(int copies) {
+        if (copies < 1 || copies > MAX_COPIES) {
+            throw new IllegalArgumentException("Copies must be between 1 and " + MAX_COPIES);
+        }
+    }
+
+    /** Removes dashes and spaces and checks the ISBN-10 or ISBN-13 check digit. Empty stays empty. */
+    public static String cleanIsbn(String isbn) {
+        String s = isbn == null ? "" : isbn.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
+        if (s.isEmpty()) {
+            return s;
+        }
+        if (s.matches("\\d{9}[\\dX]")) {
+            int sum = 0;
+            for (int i = 0; i < 10; i++) {
+                int d = s.charAt(i) == 'X' ? 10 : s.charAt(i) - '0';
+                sum += d * (10 - i);
+            }
+            if (sum % 11 == 0) {
+                return s;
+            }
+        } else if (s.matches("\\d{13}")) {
+            int sum = 0;
+            for (int i = 0; i < 13; i++) {
+                sum += (s.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+            }
+            if (sum % 10 == 0) {
+                return s;
+            }
+        }
+        throw new IllegalArgumentException("ISBN " + isbn + " is not a valid ISBN-10 or ISBN-13");
     }
 
     private static String cleanDescription(String description) {

@@ -41,11 +41,17 @@ public class LibraryFacade {
     private final IdGenerator ids;
     private final Map<String, CatalogImporter> importers;
     private final HoldService holds;
+    private final edu.campus.library.service.notice.NoticeLog notices;
+    private final SettingsService settings;
+    private final edu.campus.library.service.auth.AccountService accounts;
+    private final BackupService backups;
 
     public LibraryFacade(CatalogService catalog, LoanService loans, MemberService members,
                          RoomBooking rooms, CommandHistory history, ActivityLog activity,
                          SimulatedDate date, IdGenerator ids, List<CatalogImporter> importers,
-                         HoldService holds) {
+                         HoldService holds, edu.campus.library.service.notice.NoticeLog notices,
+                         SettingsService settings, edu.campus.library.service.auth.AccountService accounts,
+                         BackupService backups) {
         this.catalog = catalog;
         this.loans = loans;
         this.members = members;
@@ -55,8 +61,55 @@ public class LibraryFacade {
         this.date = date;
         this.ids = ids;
         this.holds = holds;
+        this.notices = notices;
+        this.settings = settings;
+        this.accounts = accounts;
+        this.backups = backups;
         this.importers = importers.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(CatalogImporter::format, i -> i));
+    }
+
+    // ----- accounts and backups -----
+    public edu.campus.library.service.auth.AccountService accounts() {
+        return accounts;
+    }
+
+    public LibraryBackup backup() {
+        return backups.take();
+    }
+
+    /** Replaces all data with the backup; the undo history is cleared because it refers to the old data. */
+    public void restore(LibraryBackup backup) {
+        backups.restore(backup);
+        activity.record(date.today() + " RESTORED backup taken on " + backup.takenOn());
+    }
+
+    // ----- settings -----
+    public edu.campus.library.domain.settings.LibrarySettings settings() {
+        return settings.current();
+    }
+
+    public edu.campus.library.domain.settings.LibrarySettings updateSettings(
+            edu.campus.library.domain.settings.LibrarySettings changed) {
+        edu.campus.library.domain.settings.LibrarySettings saved = settings.update(changed);
+        activity.record(date.today() + " SETTINGS lending rules changed");
+        return saved;
+    }
+
+    public edu.campus.library.domain.settings.LibrarySettings resetSettings() {
+        edu.campus.library.domain.settings.LibrarySettings saved = settings.reset();
+        activity.record(date.today() + " SETTINGS lending rules reset to the defaults");
+        return saved;
+    }
+
+    // ----- notices -----
+    /** Every message sent to members, newest first. */
+    public List<edu.campus.library.service.notice.Notice> notices() {
+        return notices.all();
+    }
+
+    public List<edu.campus.library.service.notice.Notice> noticesFor(String memberId) {
+        return notices.forMember(memberId);
     }
 
     // ----- waitlist -----
@@ -125,6 +178,36 @@ public class LibraryFacade {
 
     public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl) {
         return catalog.addBook(sectionPath, title, author, year, description, coverUrl);
+    }
+
+    /** Adds a book with all its fields; ISBN and copies are checked before anything is saved. */
+    public Book addBook(String sectionPath, String title, String author, int year, String description, String coverUrl,
+                        String isbn, int copies) {
+        String clean = CatalogService.cleanIsbn(isbn);
+        CatalogService.checkCopies(copies);
+        catalog.findByIsbn(clean).ifPresent(b -> {
+            throw new IllegalStateException("ISBN " + clean + " already belongs to " + b.id() + " \"" + b.title()
+                    + "\"; add copies to that book instead");
+        });
+        Book added = catalog.addBook(sectionPath, title, author, year, description, coverUrl);
+        return clean.isEmpty() && copies == 1 ? added : catalog.setStock(added.id(), clean, copies);
+    }
+
+    /** Sets ISBN and copies; there can never be fewer copies than are out right now. */
+    public Book setBookStock(String bookId, String isbn, int copies) {
+        int out = loans.copiesOut(bookId);
+        if (copies < out) {
+            throw new IllegalStateException(out + " copies of " + bookId + " are out; there must be at least that many");
+        }
+        return catalog.setStock(bookId, isbn, copies);
+    }
+
+    public int copiesFree(String bookId) {
+        return loans.copiesFree(bookId);
+    }
+
+    public java.util.Optional<Book> findByIsbn(String isbn) {
+        return catalog.findByIsbn(isbn);
     }
 
     public Book setBookDetails(String bookId, String description, String coverUrl) {
@@ -261,6 +344,25 @@ public class LibraryFacade {
 
     public List<RoomReservation> reservationsOn(LocalDate day) {
         return rooms.reservationsOn(day);
+    }
+
+    public static final int MAX_RANGE_DAYS = 31;
+
+    /** Bookings from {@code from} to {@code to}, both included, ordered by day and start hour. */
+    public List<RoomReservation> reservationsBetween(LocalDate from, LocalDate to) {
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException("to must not be before from");
+        }
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) >= MAX_RANGE_DAYS) {
+            throw new IllegalArgumentException("Ask for at most " + MAX_RANGE_DAYS + " days at a time");
+        }
+        List<RoomReservation> all = new java.util.ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            rooms.reservationsOn(d).stream()
+                    .sorted(java.util.Comparator.comparingInt(RoomReservation::startHour))
+                    .forEach(all::add);
+        }
+        return all;
     }
 
     // ----- reports -----

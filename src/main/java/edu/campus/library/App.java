@@ -3,10 +3,8 @@ package edu.campus.library;
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
 import edu.campus.library.domain.hold.Hold;
-import edu.campus.library.domain.fine.DailyCappedFine;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
-import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.domain.room.Room;
 import edu.campus.library.domain.room.RoomReservation;
 import edu.campus.library.infra.notification.EmailChannel;
@@ -37,21 +35,25 @@ import edu.campus.library.service.eligibility.BookAvailableCheck;
 import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.HoldCheck;
 import edu.campus.library.service.HoldService;
+import edu.campus.library.service.SettingsService;
+import edu.campus.library.service.BackupService;
+import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
 import edu.campus.library.service.eligibility.LoanLimitCheck;
 import edu.campus.library.service.eligibility.UnpaidFinesCheck;
 import edu.campus.library.service.importing.CsvBookImporter;
 import edu.campus.library.service.importing.TsvBookImporter;
 import edu.campus.library.ui.ConsoleMenu;
 import edu.campus.library.web.ApiServer;
+import edu.campus.library.service.auth.AccountService;
+import edu.campus.library.service.notice.LoggedChannel;
+import edu.campus.library.service.notice.NoticeLog;
 import edu.campus.library.service.auth.AuthService;
-import edu.campus.library.service.auth.PasswordHasher;
 
 import java.io.PrintStream;
-import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -101,12 +103,17 @@ public final class App {
         return new ApiServer(build(factory, startDate, out), storeLabel).start(port);
     }
 
-    /** Same, with librarian login: the account "librarian" with the given password. */
+    /**
+     * Same, with sign-in. Accounts are stored with the rest of the data; on a new database the
+     * account "librarian" is created with the given password.
+     */
     public static ApiServer startWeb(RepositoryFactory factory, LocalDate startDate, int port,
                                      PrintStream out, String storeLabel, String librarianPassword) {
-        AuthService auth = new AuthService(Map.of("librarian", PasswordHasher.hash(librarianPassword)),
-                java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
-        return new ApiServer(build(factory, startDate, out), storeLabel, auth).start(port);
+        LibraryFacade library = build(factory, startDate, out);
+        AccountService accounts = library.accounts();
+        accounts.ensureLibrarian("librarian", librarianPassword);
+        AuthService auth = new AuthService(accounts, java.time.Duration.ofHours(8), java.time.Clock.systemUTC());
+        return new ApiServer(library, storeLabel, auth, accounts).start(port);
     }
 
     private static String option(List<String> options, String prefix, String fallback) {
@@ -123,6 +130,8 @@ public final class App {
         Repository<RoomReservation> reservations = factory.roomReservations();
         CatalogRepository catalog = factory.catalog();
         Repository<Hold> holds = factory.holds();
+        Repository<LibrarySettings> settingsRepo = factory.settings();
+        SettingsService settings = new SettingsService(settingsRepo);   // lending rules librarians can change
         DemoData.seedIfEmpty(members, rooms, catalog);
 
         SimulatedDate date = new SimulatedDate(startDate);
@@ -130,29 +139,30 @@ public final class App {
 
         // Observer: subject + subscribers
         LoanEvents events = new LoanEvents();
-        List<NotificationChannel> channels = List.of(
+        NoticeLog notices = new NoticeLog();
+        List<NotificationChannel> channels = java.util.stream.Stream.<NotificationChannel>of(
                 new EmailChannel(new QuickMailClient(out)),   // Adapter over the vendor SDK
-                new SmsChannel(out));
+                new SmsChannel(out))
+                .map(c -> (NotificationChannel) new LoggedChannel(c, notices, date::today))   // Decorator records every notice
+                .toList();
         events.subscribe(new OverdueNoticeListener(members, channels));
         ActivityLog activity = new ActivityLog();
         events.subscribe(activity);
 
         // Strategy: one fine rule per reader type
-        FinePolicy fines = new FinePolicy(Map.of(
-                MemberType.STUDENT, DailyCappedFine.student(),
-                MemberType.STAFF, DailyCappedFine.staff()));
+        FinePolicy fines = new FinePolicy(settings::fineStrategy);   // numbers come from the current settings
 
         // Chain of Responsibility: order of eligibility checks
         EligibilityCheck eligibility = new ActiveMemberCheck();
-        eligibility.then(new UnpaidFinesCheck(new BigDecimal("5.00")))
-                   .then(new LoanLimitCheck())
+        eligibility.then(new UnpaidFinesCheck(settings::fineLimit))
+                   .then(new LoanLimitCheck(settings::maxLoans))
                    .then(new BookAvailableCheck())
                    .then(new HoldCheck(holds));
 
         MemberService memberService = new MemberService(members, ids);
         CatalogService catalogService = new CatalogService(catalog, ids);
         LoanService loanService = new LoanService(loans, memberService, catalogService,
-                eligibility, fines, events, date, ids);
+                eligibility, fines, events, date, ids, settings::loanDays);
 
         // Waitlist: observes returns and cancellations to hand the book to the next reader
         HoldService holdService = new HoldService(holds, loanService, memberService, catalogService,
@@ -163,11 +173,18 @@ public final class App {
         RoomBooking roomBooking = new AccessControlledRoomBooking(
                 new RoomBookingService(rooms, reservations), rooms, members);
 
+        // Logins, and full backups of every kind of data
+        Repository<Account> accountRepo = factory.accounts();
+        AccountService accountService = new AccountService(accountRepo, members::findById, date::today);
+        CommandHistory history = new CommandHistory();
+        BackupService backups = new BackupService(members, loans, rooms, reservations, catalog, holds,
+                accountRepo, settingsRepo, ids, history, date);
+
         // Facade for the UI
         return new LibraryFacade(catalogService, loanService, memberService, roomBooking,
-                new CommandHistory(), activity, date, ids,
+                history, activity, date, ids,
                 List.of(new CsvBookImporter(), new TsvBookImporter()),    // Template Method variants
-                holdService);
+                holdService, notices, settings, accountService, backups);
     }
 
     /** Ids continue after the highest number already stored, so file data never clashes. */

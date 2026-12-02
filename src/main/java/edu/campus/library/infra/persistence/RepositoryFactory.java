@@ -2,6 +2,8 @@ package edu.campus.library.infra.persistence;
 
 import edu.campus.library.domain.Repository;
 import edu.campus.library.domain.catalog.CatalogRepository;
+import edu.campus.library.domain.account.Account;
+import edu.campus.library.domain.settings.LibrarySettings;
 import edu.campus.library.domain.hold.Hold;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
@@ -25,4 +27,8 @@ public interface RepositoryFactory {
     CatalogRepository catalog();
 
     Repository<Hold> holds();
+
+    Repository<Account> accounts();
+
+    Repository<LibrarySettings> settings();
 }

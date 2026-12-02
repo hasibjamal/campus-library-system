@@ -6,6 +6,7 @@ import edu.campus.library.domain.event.LoanEvent;
 import edu.campus.library.domain.event.LoanEventType;
 import edu.campus.library.domain.loan.Loan;
 import edu.campus.library.domain.member.Member;
+import edu.campus.library.domain.member.MemberType;
 import edu.campus.library.service.eligibility.EligibilityCheck;
 import edu.campus.library.service.eligibility.LoanRequest;
 
@@ -16,6 +17,7 @@ import java.util.NoSuchElementException;
 
 /** Main use case: reserve, borrow and return books; detect overdue loans. */
 public class LoanService {
+    private final java.util.function.ToIntFunction<MemberType> loanDays;
     private final Repository<Loan> loans;
     private final MemberService members;
     private final CatalogService catalog;
@@ -28,6 +30,14 @@ public class LoanService {
     public LoanService(Repository<Loan> loans, MemberService members, CatalogService catalog,
                        EligibilityCheck eligibility, FinePolicy finePolicy, LoanEvents events,
                        SimulatedDate date, IdGenerator ids) {
+        this(loans, members, catalog, eligibility, finePolicy, events, date, ids, MemberType::loanDays);
+    }
+
+    /** @param loanDays days a loan lasts per reader type, read at every pick-up and renewal */
+    public LoanService(Repository<Loan> loans, MemberService members, CatalogService catalog,
+                       EligibilityCheck eligibility, FinePolicy finePolicy, LoanEvents events,
+                       SimulatedDate date, IdGenerator ids, java.util.function.ToIntFunction<MemberType> loanDays) {
+        this.loanDays = loanDays;
         this.loans = loans;
         this.members = members;
         this.catalog = catalog;
@@ -54,7 +64,7 @@ public class LoanService {
     public Loan pickUp(String loanId) {
         Loan loan = get(loanId);
         Member member = members.get(loan.memberId());
-        loan.pickUp(date.today(), member.type().loanDays());
+        loan.pickUp(date.today(), loanDays.applyAsInt(member.type()));
         loans.save(loan);
         publish(LoanEventType.BORROWED, loan);
         return loan;
@@ -64,7 +74,7 @@ public class LoanService {
     public Loan renew(String loanId) {
         Loan loan = get(loanId);
         Member member = members.get(loan.memberId());
-        loan.renew(date.today(), member.type().loanDays());
+        loan.renew(date.today(), loanDays.applyAsInt(member.type()));
         loans.save(loan);
         publish(LoanEventType.RENEWED, loan);
         return loan;
@@ -107,8 +117,21 @@ public class LoanService {
         return flagged;
     }
 
+    /** True while at least one copy of the book is on the shelf. */
     public boolean isAvailable(String bookId) {
-        return loans.findAll().stream().noneMatch(l -> l.bookId().equals(bookId) && l.holdsBook());
+        return copiesFree(bookId) > 0;
+    }
+
+    /** Copies on the shelf: the book's copies minus those reserved, borrowed or overdue. */
+    public int copiesFree(String bookId) {
+        int copies = catalog.findBook(bookId).map(Book::copies).orElse(1);
+        long out = loans.findAll().stream().filter(l -> l.bookId().equals(bookId) && l.holdsBook()).count();
+        return (int) Math.max(0, copies - out);
+    }
+
+    /** Copies currently reserved, borrowed or overdue. */
+    public int copiesOut(String bookId) {
+        return (int) loans.findAll().stream().filter(l -> l.bookId().equals(bookId) && l.holdsBook()).count();
     }
 
     public List<Loan> activeLoansOf(String memberId) {
@@ -134,7 +157,9 @@ public class LoanService {
     private Loan openLoan(String memberId, String bookId) {
         Member member = members.get(memberId);
         Book book = catalog.getBook(bookId);
-        eligibility.check(new LoanRequest(member, book, activeLoansOf(memberId).size(), isAvailable(bookId)));
+        List<Loan> active = activeLoansOf(memberId);
+        boolean hasCopy = active.stream().anyMatch(l -> l.bookId().equals(bookId));
+        eligibility.check(new LoanRequest(member, book, active.size(), copiesFree(bookId), hasCopy));
         Loan loan = new Loan(ids.next("L"), bookId, memberId, date.today());
         return loans.save(loan);
     }

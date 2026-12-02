@@ -1,7 +1,7 @@
 # Pattern Register
 
 Every pattern below exists in the code, solves a problem we actually had, and has a test.
-Counts: **Creational 2 · Structural 4 · Behavioral 7 = 13**. Rejected: **2**.
+Counts: **Creational 2 · Structural 5 · Behavioral 7 = 14**. Rejected: **2**.
 
 ## Used patterns
 
@@ -20,6 +20,8 @@ Counts: **Creational 2 · Structural 4 · Behavioral 7 = 13**. Rejected: **2**.
 | 11 | Command | Behavioral | L5 | Room bookings and cancellations must be undoable (requirement 5.2). | `Command`, `ReserveRoomCommand`, `CancelRoomCommand`, `CommandHistory` | `CommandUndoTest` | Memento of the whole reservation table: rejected (ADR-0005). |
 | 12 | Chain of Responsibility | Behavioral | L12 | Four independent rules decide whether a loan is allowed; the list grows and the order matters. | `EligibilityCheck`, `ActiveMemberCheck`, `UnpaidFinesCheck`, `LoanLimitCheck`, `BookAvailableCheck` | `EligibilityChainTest` | One method with four `if`s: rejected, every new rule edits it. |
 | 13 | Visitor | Behavioral | L13 | Several reports over the catalogue tree (tree print, author index); adding each to `Book`/`Section` bloats them. | `CatalogVisitor`, `CatalogueTreeReport`, `AuthorIndexReport` | `CatalogCompositeTest` | Methods on `CatalogComponent` per report: rejected, every report edits the tree classes. |
+
+| 14 | Decorator | Structural | L11 | The desk needs a list of every notice sent (version 1.3), but e-mail and SMS channels should not each learn to write a log, and new channels should be logged for free. | `LoggedChannel` (decorator), `NotificationChannel` (component), `EmailChannel`/`SmsChannel` (concrete components), `NoticeLog` | `LoggedChannelTest`, `ApiServerTest.noticesSentToMembersAreListed` | Logging inside `OverdueNoticeListener` and `HoldService`: rejected, every sender would repeat it and a new sender could forget. |
 
 Website additions (ADR-0013) reuse existing patterns rather than adding new ones: a third **Abstract Factory** family (`SqliteRepositoryFactory`), **Template Method** in `JdbcRepository` (SQL written once, columns mapped per table), a new **Visitor** (`BookListingReport`) for the API's book list, and the **Facade** as the only entry point for the REST adapter.
 

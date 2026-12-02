@@ -392,4 +392,115 @@ class ApiServerTest {
             assertTrue(doc.has("\"" + path + "\""), path);
         }
     }
+
+    @Test
+    void noticesSentToMembersAreListed() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertEquals("[]", get("/api/notices").body());
+        post("/api/clock/advance", "{\"days\":20}");
+        post("/api/loans/overdue-scan", null);
+        Res all = get("/api/notices");
+        assertTrue(all.has("\"memberId\":\"M-1\"") && all.has("\"channel\":\"email\"") && all.has("\"date\":\"2026-09-21\""), all.body());
+        assertTrue(get("/api/notices?channel=sms").has("\"channel\":\"sms\"") && !get("/api/notices?channel=sms").has("\"email\""));
+        assertEquals("[]", get("/api/notices?memberId=M-2").body());
+    }
+
+    @Test
+    void isbnAndCopiesOverHttp() throws Exception {
+        Res created = post("/api/books", "{\"section\":\"Science/Computing\",\"title\":\"Refactoring\",\"author\":\"Martin Fowler\","
+                + "\"year\":1999,\"isbn\":\"978-0-201-48567-7\",\"copies\":2}");
+        assertEquals(201, created.status(), created.body());
+        assertTrue(created.has("\"isbn\":\"9780201485677\"") && created.has("\"copies\":2") && created.has("\"copiesFree\":2"));
+        String id = created.body().replaceAll(".*\"id\":\"(B-\\d+)\".*", "$1");
+        assertTrue(get("/api/books/isbn/978-0201485677").has("\"id\":\"" + id + "\""));
+        assertTrue(get("/api/books?q=485677").has("\"id\":\"" + id + "\""), "search finds part of an ISBN");
+
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"" + id + "\"}");
+        Res one = get("/api/books/" + id);
+        assertTrue(one.has("\"copiesFree\":1") && one.has("\"available\":true"));
+        assertEquals(201, post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"" + id + "\"}").status());
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-3\",\"bookId\":\"" + id + "\"}").status());
+        assertEquals(409, call("PUT", "/api/books/" + id, "{\"title\":\"Refactoring\",\"author\":\"Martin Fowler\",\"year\":1999,\"copies\":1}").status(),
+                "two copies are out");
+        assertTrue(call("PUT", "/api/books/" + id, "{\"title\":\"Refactoring\",\"author\":\"Martin Fowler\",\"year\":1999,\"copies\":3}")
+                .has("\"copiesFree\":1"));
+        assertEquals(400, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"isbn\":\"123\"}").status());
+        assertEquals(409, post("/api/books", "{\"section\":\"Art\",\"title\":\"X\",\"author\":\"Y\",\"year\":2000,\"isbn\":\"9780201485677\"}").status());
+        assertEquals(404, get("/api/books/isbn/9780306406157").status());
+    }
+
+    @Test
+    void bookingsForAWeek() throws Exception {
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"date\":\"2026-09-03\",\"from\":14,\"to\":16}");
+        post("/api/reservations", "{\"memberId\":\"M-2\",\"roomId\":\"RM-2\",\"date\":\"2026-09-03\",\"from\":9,\"to\":10}");
+        post("/api/reservations", "{\"memberId\":\"M-1\",\"roomId\":\"RM-1\",\"date\":\"2026-09-12\",\"from\":9,\"to\":10}");
+        Res week = get("/api/reservations?from=2026-08-31");
+        assertEquals(200, week.status());
+        assertTrue(week.has("2026-09-03") && !week.has("2026-09-12"), "seven days by default");
+        assertTrue(week.body().indexOf("\"startHour\":9") < week.body().indexOf("\"startHour\":14"), "earliest first");
+        assertTrue(get("/api/reservations?from=2026-09-01&to=2026-09-30").has("2026-09-12"));
+        assertEquals(400, get("/api/reservations?from=2026-09-10&to=2026-09-01").status());
+        assertEquals(400, get("/api/reservations?from=2026-09-01&to=2026-12-01").status());
+    }
+
+    @Test
+    void lendingRulesCanBeChanged() throws Exception {
+        Res defaults = get("/api/settings");
+        assertTrue(defaults.has("\"student\":{\"loanDays\":14,\"maxLoans\":3") && defaults.has("\"fineLimit\":\"5.00\""), defaults.body());
+        String rules = "{\"student\":{\"loanDays\":7,\"maxLoans\":1,\"finePerDay\":1.00,\"graceDays\":0,\"fineCap\":20},"
+                + "\"staff\":{\"loanDays\":28,\"maxLoans\":10,\"finePerDay\":0.25,\"graceDays\":2,\"fineCap\":10},\"fineLimit\":5}";
+        Res saved = call("PUT", "/api/settings", rules);
+        assertEquals(200, saved.status(), saved.body());
+        assertTrue(saved.has("\"loanDays\":7") && saved.has("\"finePerDay\":\"1.00\""));
+
+        Res loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        assertTrue(loan.has("\"dueDate\":\"2026-09-08\""), "students now keep books 7 days: " + loan.body());
+        assertEquals(409, post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-2\"}").status(), "limit is now one book");
+        String id = loan.body().replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/clock/advance", "{\"days\":10}");
+        assertTrue(post("/api/loans/" + id + "/return", null).has("\"fine\":\"3.00\""), "3 late days at 1.00");
+
+        assertEquals(400, call("PUT", "/api/settings", rules.replace("\"loanDays\":7", "\"loanDays\":0")).status());
+        assertEquals(400, call("PUT", "/api/settings", "{\"fineLimit\":5}").status());
+        assertTrue(post("/api/settings/reset", null).has("\"loanDays\":14"));
+        assertTrue(get("/api/activity").has("SETTINGS"));
+    }
+
+    @Test
+    void activityCanBeFilteredAndExported() throws Exception {
+        String loan = post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}").body()
+                .replaceAll(".*\"id\":\"(L-\\d+)\".*", "$1");
+        post("/api/loans", "{\"memberId\":\"M-2\",\"bookId\":\"B-2\"}");
+        post("/api/clock/advance", "{\"days\":3}");
+        post("/api/loans/" + loan + "/return", null);
+
+        Res borrowed = get("/api/activity?type=borrowed");
+        assertTrue(borrowed.has("BORROWED") && !borrowed.has("RETURNED"));
+        assertTrue(get("/api/activity?q=member=M-2").has("M-2") && !get("/api/activity?q=member=M-2").has("member=M-1"));
+        Res later = get("/api/activity?from=2026-09-02");
+        assertTrue(later.has("RETURNED") && !later.has("BORROWED"), later.body());
+        assertEquals("[]", get("/api/activity?to=2026-08-31").body());
+        assertEquals(400, get("/api/activity?from=yesterday").status());
+
+        Res csv = get("/api/export/activity.csv?type=returned");
+        assertTrue(csv.body().startsWith("date,type,details") && csv.has("2026-09-04,RETURNED,loan=" + loan), csv.body());
+    }
+
+    @Test
+    void backupDownloadAndRestoreOverHttp() throws Exception {
+        post("/api/loans", "{\"memberId\":\"M-1\",\"bookId\":\"B-1\"}");
+        Res backup = get("/api/backup");
+        assertEquals(200, backup.status());
+        assertTrue(backup.has("\"app\":\"campus-library\"") && backup.has("\"format\":1") && backup.has("\"bookId\":\"B-1\""));
+
+        post("/api/books", "{\"section\":\"Art\",\"title\":\"Ways of Seeing\",\"author\":\"John Berger\",\"year\":1972}");
+        Res restored = post("/api/restore", backup.body());
+        assertEquals(200, restored.status(), restored.body());
+        assertTrue(!get("/api/books").has("Ways of Seeing"), "back to the state of the backup");
+        assertTrue(get("/api/books/B-1").has("\"available\":false"));
+
+        assertEquals(400, post("/api/restore", "{\"app\":\"something-else\",\"format\":1}").status());
+        assertEquals(400, post("/api/restore", backup.body().replace("\"memberId\":\"M-1\"", "\"memberId\":\"M-999\"")).status());
+        assertEquals(400, post("/api/restore", "not json").status());
+    }
 }

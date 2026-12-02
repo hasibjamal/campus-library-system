@@ -19,11 +19,27 @@
       <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
     </div>
     <h1>Campus Library</h1>
-    <p class="muted">Sign in to the librarian desk</p>
+    <p class="muted">Sign in to the library</p>
     <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username" value="librarian" required></div>
     <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password" required></div>
     <div class="form-error" id="login-error" hidden></div>
+    <div class="form-ok" id="login-ok" hidden></div>
     <button class="btn primary wide" type="submit">Sign in</button>
+    <p class="login-switch">Library member? <button type="button" class="link-btn" id="show-signup">Create your account</button></p>
+  </form>
+  <form class="login-card" id="signup-form" novalidate hidden>
+    <h1>Create a member account</h1>
+    <p class="muted">Use the member ID and e-mail the library has for you.</p>
+    <div class="field-row">
+      <div class="field"><label for="signup-member">Member ID</label><input id="signup-member" name="memberId" placeholder="M-1" required></div>
+      <div class="field"><label for="signup-user">Username</label><input id="signup-user" name="username" autocomplete="username" required></div>
+    </div>
+    <div class="field"><label for="signup-email">E-mail</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
+    <div class="field"><label for="signup-pass">Password</label><input id="signup-pass" name="password" type="password" autocomplete="new-password" minlength="8" required>
+      <span class="hint">At least 8 characters.</span></div>
+    <div class="form-error" id="signup-error" hidden></div>
+    <button class="btn primary wide" type="submit">Create account</button>
+    <p class="login-switch">Already have an account? <button type="button" class="link-btn" id="show-login">Sign in</button></p>
   </form>
 </div>
 <div class="app">
@@ -43,7 +59,10 @@
       <button data-view="members"><span data-icon="users"></span>Members</button>
       <button data-view="loans"><span data-icon="swap"></span>Loans<span class="nav-count" id="nav-overdue" hidden></span></button>
       <button data-view="rooms"><span data-icon="calendar"></span>Study rooms</button>
+      <button data-view="notices"><span data-icon="bell"></span>Notices</button>
       <button data-view="reports"><span data-icon="chart"></span>Reports</button>
+      <button data-view="accounts"><span data-icon="lock"></span>Accounts</button>
+      <button data-view="settings"><span data-icon="sliders"></span>Settings</button>
       <button data-view="activity"><span data-icon="pulse"></span>Activity</button>
       <a class="nav-link" href="/api-docs.html" target="_blank" rel="noopener"><span data-icon="code"></span>API reference</a>
     </nav>
@@ -51,6 +70,7 @@
       <div class="user" id="user-box" hidden>
         <div class="avatar small" id="user-avatar">L</div>
         <span id="user-name" class="grow"></span>
+        <button class="icon-btn dark" id="change-password" title="Change password"><span data-icon="lock"></span></button>
         <button class="icon-btn dark" id="logout" title="Sign out"><span data-icon="logout"></span></button>
       </div>
       <div class="store"><span class="dot"></span><span id="store">connecting…</span></div>
@@ -116,7 +136,7 @@
       <!-- BOOKS -->
       <section class="view" id="view-books">
         <div class="toolbar">
-          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author or section" aria-label="Filter books"></label>
+          <label class="search grow"><span data-icon="search"></span><input id="book-search" type="search" placeholder="Title, author, section or ISBN" aria-label="Filter books"></label>
           <select id="book-section" aria-label="Section"><option value="">All sections</option></select>
           <select id="book-sort" title="Sort books">
             <option value="">Catalogue order</option>
@@ -197,6 +217,9 @@
             <button class="icon-btn" id="day-next" title="Next day"><span data-icon="chev-right"></span></button>
             <button class="btn small" id="day-today">Today</button>
           </div>
+          <div class="segmented" id="room-mode" role="group" aria-label="Schedule view">
+            <button data-mode="day" class="on">Day</button><button data-mode="week">Week</button>
+          </div>
           <span class="grow"></span>
           <button class="btn" id="undo"><span data-icon="undo"></span>Undo last</button>
           <button class="btn primary" id="open-book-room"><span data-icon="plus"></span>Book a room</button>
@@ -208,6 +231,61 @@
       </section>
 
       <!-- ACTIVITY -->
+      <!-- NOTICES -->
+      <section class="view" id="view-notices">
+        <div class="toolbar">
+          <label class="search"><span data-icon="search"></span><input id="notice-search" type="search" placeholder="Member, subject or text" aria-label="Filter notices"></label>
+          <div class="segmented" id="notice-channel" role="group" aria-label="Channel">
+            <button data-channel="" class="on">All</button><button data-channel="email">E-mail</button><button data-channel="sms">SMS</button>
+          </div>
+          <span class="grow"></span>
+          <span class="muted small" id="notice-count"></span>
+        </div>
+        <div class="card"><ul class="notices" id="notice-list"></ul></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <form class="card settings" id="settings-form" novalidate>
+          <div class="card-head"><h2>Lending rules</h2><span class="muted small">Changes apply to the next loan, renewal and return</span></div>
+          <div class="settings-grid">
+            <fieldset id="rules-student"><legend>Students</legend></fieldset>
+            <fieldset id="rules-staff"><legend>Staff</legend></fieldset>
+          </div>
+          <div class="field settings-limit"><label for="set-fineLimit">Unpaid fines that stop borrowing (more than)</label>
+            <input id="set-fineLimit" name="fineLimit" type="number" min="0" max="1000" step="0.01" required></div>
+          <div class="form-error" id="settings-error" hidden></div>
+          <div class="settings-actions">
+            <button type="button" class="btn" id="settings-reset"><span data-icon="undo"></span>Back to defaults</button>
+            <button type="submit" class="btn primary">Save rules</button>
+          </div>
+        </form>
+        <div class="card settings backup-card">
+          <div class="card-head"><h2>Backup</h2><span class="muted small">Everything in one file: books, members, loans, rooms, waitlists, accounts and these rules</span></div>
+          <p class="muted">Download a backup before big changes and keep it somewhere safe; it contains the password hashes of every account.
+            Restoring replaces <b>all</b> current data with the file.</p>
+          <div class="settings-actions">
+            <label class="btn" for="restore-file"><span data-icon="upload"></span>Restore from file…</label>
+            <input type="file" id="restore-file" accept="application/json,.json" hidden>
+            <a class="btn primary" id="download-backup" href="/api/backup" download><span data-icon="download"></span>Download backup</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACCOUNTS -->
+      <section class="view" id="view-accounts">
+        <div class="toolbar">
+          <p class="muted grow">Librarians run the desk. Members create their own account from the sign-in page with their member ID and e-mail.</p>
+          <button class="btn primary" id="open-add-librarian"><span data-icon="user-plus"></span>Add librarian</button>
+        </div>
+        <div class="card flush">
+          <table class="table">
+            <thead><tr><th>Username</th><th>Role</th><th>Member</th><th>Created</th><th class="right">Actions</th></tr></thead>
+            <tbody id="account-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- REPORTS -->
       <section class="view" id="view-reports">
         <div class="toolbar">
@@ -241,7 +319,17 @@
       <section class="view" id="view-activity">
         <div class="dash-grid">
           <div class="card">
-            <div class="card-head"><h2>Activity log</h2><span class="muted small">Every loan event</span></div>
+            <div class="card-head"><h2>Activity log</h2><span class="muted small" id="activity-count">Every loan event</span></div>
+            <div class="activity-tools">
+              <select id="activity-type" aria-label="Event type">
+                <option value="">All events</option><option value="BORROWED">Borrowed</option><option value="RETURNED">Returned</option>
+                <option value="RENEWED">Renewed</option><option value="RESERVED">Reserved</option><option value="CANCELLED">Cancelled</option>
+                <option value="OVERDUE">Overdue</option><option value="FINE_CHARGED">Fine charged</option>
+                <option value="WAITLIST">Joined waitlist</option><option value="UNWAITLIST">Left waitlist</option><option value="SETTINGS">Settings</option>
+              </select>
+              <label class="search grow"><span data-icon="search"></span><input id="activity-search" type="search" placeholder="Member, book or loan" aria-label="Filter activity"></label>
+              <a class="btn small" id="export-activity" href="/api/export/activity.csv" download><span data-icon="download"></span>CSV</a>
+            </div>
             <ul class="timeline" id="activity"></ul>
           </div>
           <div class="card">
@@ -254,6 +342,41 @@
       </section>
     </main>
   </div>
+</div>
+
+<!-- MEMBER PORTAL: what a member account sees -->
+<div class="portal" id="portal" hidden>
+  <header class="portal-head">
+    <div class="brand-mark" aria-hidden="true"><span data-icon="book"></span></div>
+    <div class="grow">
+      <div class="portal-title">Campus Library</div>
+      <div class="muted small" id="portal-hello"></div>
+    </div>
+    <button class="btn small" id="portal-password"><span data-icon="lock"></span>Password</button>
+    <button class="btn small" id="portal-logout"><span data-icon="logout"></span>Sign out</button>
+  </header>
+  <main class="portal-main">
+    <div class="kpis" id="portal-kpis"></div>
+    <div class="portal-grid">
+      <section class="card">
+        <div class="card-head"><h2>My loans</h2><span class="muted small" id="portal-today"></span></div>
+        <div id="portal-loans"></div>
+        <details class="portal-history"><summary>Past loans</summary><div id="portal-history"></div></details>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>My waitlist</h2></div>
+        <ul class="portal-list" id="portal-holds"></ul>
+        <div class="card-head" style="margin-top:20px"><h2>Messages from the library</h2></div>
+        <ul class="notices compact" id="portal-notices"></ul>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Find a book</h2>
+        <label class="search"><span data-icon="search"></span><input id="portal-search" type="search" placeholder="Title or author" aria-label="Search books"></label>
+      </div>
+      <ul class="portal-list" id="portal-books"></ul>
+    </section>
+  </main>
 </div>
 
 <!-- generic modal -->

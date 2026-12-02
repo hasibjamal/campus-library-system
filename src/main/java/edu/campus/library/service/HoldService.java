@@ -45,7 +45,8 @@ public class HoldService implements LoanListener {
     public Hold join(String memberId, String bookId) {
         Member member = members.get(memberId);
         Book book = catalog.getBook(bookId);
-        if (loans.isAvailable(bookId) && openHoldsFor(bookId).isEmpty()) {
+        long kept = openHoldsFor(bookId).stream().filter(h -> h.status() == HoldStatus.READY).count();
+        if (loans.copiesFree(bookId) > kept) {
             throw new IllegalStateException("Book " + bookId + " is available — lend it directly");
         }
         if (loans.activeLoansOf(memberId).stream().anyMatch(l -> l.bookId().equals(bookId))) {
@@ -62,8 +63,8 @@ public class HoldService implements LoanListener {
         boolean wasReady = hold.status() == HoldStatus.READY;
         hold.cancel();
         holds.save(hold);
-        if (wasReady && loans.isAvailable(hold.bookId())) {
-            promoteNext(hold.bookId());
+        if (wasReady) {
+            keepFreeCopies(hold.bookId());
         }
         return hold;
     }
@@ -100,12 +101,7 @@ public class HoldService implements LoanListener {
     @Override
     public void onLoanEvent(LoanEvent e) {
         switch (e.type()) {
-            case RETURNED, CANCELLED -> {
-                boolean alreadyKept = openHoldsFor(e.bookId()).stream().anyMatch(h -> h.status() == HoldStatus.READY);
-                if (!alreadyKept && loans.isAvailable(e.bookId())) {
-                    promoteNext(e.bookId());
-                }
-            }
+            case RETURNED, CANCELLED -> keepFreeCopies(e.bookId());
             case RESERVED, BORROWED -> openHoldsFor(e.bookId()).stream()
                     .filter(h -> h.memberId().equals(e.memberId()))
                     .findFirst()
@@ -116,6 +112,18 @@ public class HoldService implements LoanListener {
             default -> {
                 // other events do not change the waitlist
             }
+        }
+    }
+
+    /** Keeps one free copy for each waiting reader, in queue order, until no free copy is left. */
+    private void keepFreeCopies(String bookId) {
+        while (true) {
+            long kept = openHoldsFor(bookId).stream().filter(h -> h.status() == HoldStatus.READY).count();
+            boolean someoneWaiting = openHoldsFor(bookId).stream().anyMatch(h -> h.status() == HoldStatus.WAITING);
+            if (!someoneWaiting || loans.copiesFree(bookId) <= kept) {
+                return;
+            }
+            promoteNext(bookId);
         }
     }
 

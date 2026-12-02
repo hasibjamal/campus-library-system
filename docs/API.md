@@ -21,15 +21,54 @@ Every `/api/...` address except the ones below needs a signed-in librarian: the 
 | POST | `/api/auth/login` | `{"username":"librarian","password":"…"}` | returns `{"username","token"}` and sets the cookie; 401 on a wrong password |
 | POST | `/api/auth/logout` | – | ends the session |
 | GET | `/api/auth/me` | – | `{"username","loginRequired"}`, or 401 when signed out |
+| POST | `/api/auth/signup` | `{"username":"aigerim","password":"…","memberId":"M-1","email":"aigerim@campus.edu"}` | member sign-up; member id and e-mail must match the records; one account per member |
+| POST | `/api/auth/password` | `{"oldPassword":"…","newPassword":"…"}` | ends your other sessions and returns a fresh token |
 | GET | `/api/health`, `/api/openapi.json` | – | always public |
+
+Member accounts get **403** everywhere except `/api/me/...`.
+
+## Accounts (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/accounts` | – | every login with role, member id and creation date (never the password hash) |
+| POST | `/api/accounts` | `{"username":"dana","password":"…"}` | adds a librarian |
+| DELETE | `/api/accounts/{username}` | – | signs the user out; 409 for the last librarian |
+
+## Member portal (member accounts)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/me` | – | `member`, `loans`, `holds`, `notices`, `today` for the signed-in member |
+| GET | `/api/me/books?q=&available=` | – | browse the catalogue |
+| POST | `/api/me/reservations` | `{"bookId":"B-1"}` | reserve a book on the shelf for yourself |
+| POST | `/api/me/loans/{id}/renew` · `/cancel` | – | only your own loans (404 otherwise) |
+| POST | `/api/me/holds` · DELETE `/api/me/holds/{id}` | `{"bookId":"B-2"}` | join or leave a waitlist |
+
+## Settings (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/settings` | – | `student` and `staff` rules (`loanDays`, `maxLoans`, `finePerDay`, `graceDays`, `fineCap`) and `fineLimit` |
+| PUT | `/api/settings` | the same shape | every field required; applies to the next loan, renewal, return and eligibility check |
+| POST | `/api/settings/reset` | – | back to the defaults (14/28 days, 3/10 books, 0.50/0.25 per day, limit 5.00) |
+
+## Backup (librarians)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/backup` | – | downloads `campus-library-backup-<date>.json` with every member, loan, book, room, booking, waitlist entry, account (password **hashes**) and the settings; keep it somewhere safe |
+| POST | `/api/restore` | the backup file | replaces all data; the file is checked first (format, unique ids, loans and holds pointing at real members and books, at least one librarian), so a broken file changes nothing; the undo history is cleared |
+
+## Notices
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/notices?memberId=&channel=email\|sms` | every message sent to members, newest first (recorded by the `LoggedChannel` decorator) |
 
 ## Books (CRUD)
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/books?q=&sort=&order=&available=` | – | list; `q` searches title, author, section; `sort=id\|title\|author\|year`, `order=asc\|desc`, `available=true\|false`; each book also has `waitlist` (readers waiting), `description`, `coverUrl` |
+| GET | `/api/books?q=&sort=&order=&available=` | – | list; `q` searches title, author, section; `sort=id\|title\|author\|year`, `order=asc\|desc`, `available=true\|false`; each book also has `waitlist` (readers waiting), `description`, `coverUrl`, `isbn`, `copies` and `copiesFree`; `q` also matches part of an ISBN |
 | GET | `/api/books/{id}` | – | one book |
-| POST | `/api/books` | `{"section":"Science/Computing","title":"…","author":"…","year":2020,"description":"…","coverUrl":"https://…"}` | missing sections are created; `description` (≤ 1000 characters) and `coverUrl` (http/https) are optional |
-| PUT | `/api/books/{id}` | `{"title":"…","author":"…","year":2021}` | add `description` / `coverUrl` to change them; leave them out to keep them, send `""` to clear |
+| GET | `/api/books/isbn/{isbn}` | – | find by ISBN, dashes allowed |
+| POST | `/api/books` | `{"section":"Science/Computing","title":"…","author":"…","year":2020,"description":"…","coverUrl":"https://…"}` | missing sections are created; `description` (≤ 1000 characters), `coverUrl` (http/https), `isbn` (valid check digit, unique) and `copies` (1–99, default 1) are optional |
+| PUT | `/api/books/{id}` | `{"title":"…","author":"…","year":2021}` | add `description` / `coverUrl` / `isbn` / `copies` to change them; leave them out to keep them; copies cannot go below the number out (409) |
 | DELETE | `/api/books/{id}` | – | 409 if reserved or on loan |
 | POST | `/api/books/import?format=csv\|tsv` | file content as text | Template Method importers |
 | GET | `/api/catalogue/tree` | – | text tree (Visitor) |
@@ -82,6 +121,7 @@ When a book comes back (or a reservation is cancelled) the first waiting reader'
 |---|---|---|---|
 | GET | `/api/rooms` | – | |
 | GET | `/api/reservations?date=` | – | default today |
+| GET | `/api/reservations?from=&to=` | – | a range of days (default a week, at most 31 days), ordered by day and hour |
 | POST | `/api/reservations` | `{"memberId":"M-1","roomId":"RM-1","date":"2026-12-01","from":10,"to":12,"purpose":"…"}` | Builder + Proxy + Command |
 | DELETE | `/api/reservations/{id}` | – | undoable |
 | POST | `/api/undo` | – | undo last booking/cancellation |
@@ -94,7 +134,8 @@ When a book comes back (or a reservation is cancelled) the first waiting reader'
 | GET | `/api/stats` | dashboard numbers: books, available, members, borrowed, reserved, overdue, due soon, fines owed, room bookings today |
 | GET | `/api/stats/sections` | total and available books per top-level section |
 | GET | `/api/stats/popular?limit=5` | most borrowed books |
-| GET | `/api/activity` | loan event log |
+| GET | `/api/activity?type=&q=&from=&to=` | activity log (`date TYPE details`), filtered by event type, text and date range |
+| GET | `/api/export/activity.csv` | the same lines (same filters) as a CSV download |
 | GET | `/api/clock` · POST `/api/clock/advance` `{"days":7}` | simulated date for demos |
 
 Try it from a terminal:

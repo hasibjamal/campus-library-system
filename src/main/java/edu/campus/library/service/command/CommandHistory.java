@@ -24,6 +24,11 @@ public class CommandHistory {
         return Optional.of(last.description());
     }
 
+    /** Forgets every command, e.g. after a restore when the old ones no longer make sense. */
+    public void clear() {
+        done.clear();
+    }
+
     public List<String> descriptions() {
         return done.stream().map(Command::description).toList();
     }

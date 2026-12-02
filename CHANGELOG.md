@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+- **Accounts and sign-up**: logins are stored with the data. Members create their own account with their member
+  ID and the e-mail on file; librarians add other librarians on the new Accounts page. Change password from the
+  website (other sessions end). `LIBRARY_PASSWORD` only sets the first librarian on a new database (ADR-0016).
+- **Member portal**: member accounts see their own loans, reservations, waitlists, fines and messages; they can
+  renew, cancel a reservation, reserve a book on the shelf and join or leave waitlists. Member sessions get 403
+  on every librarian endpoint.
+- **Notices page**: every e-mail and SMS sent to members, recorded by a new `LoggedChannel` **Decorator**
+  (pattern 14). Filter by channel or search.
+- **ISBN and copies**: books have a validated, unique ISBN and 1-99 copies; availability, the waitlist and the
+  loan rules count copies (`copiesFree`). Search and `GET /api/books/isbn/{isbn}` find books by ISBN.
+- **Study rooms week calendar** (`GET /api/reservations?from=&to=`).
+- **Settings page**: loan length, loan limit, fines and the unpaid-fine limit per reader type, stored in the
+  database and applied to the next loan, return or check.
+- **Activity log filters** (type, text, dates) and CSV export.
+- **Backup and restore**: one JSON file with all data; checked before anything is replaced.
+
+### Fixed
+- `/api/notices` answered 500 because dates were not converted to text.
+
 ## 1.2.0
 
 ### Added
