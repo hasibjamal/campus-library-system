@@ -5,7 +5,7 @@ services:
     build: .
     image: campus-library
     ports:
-      - "7070:7070"
+      - "${LIBRARY_PORT:-7070}:7070"
     environment:
       # change this before showing the site to anyone else
       LIBRARY_PASSWORD: ${LIBRARY_PASSWORD:-library123}
