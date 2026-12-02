@@ -10,6 +10,8 @@ first start. SQLite needs no server and no installation: the database is a singl
 
 ## Tables
 
+See the [ER diagram](../docs/database/ER-diagram.md) for the picture with every column and relationship.
+
 | Table | Holds | Linked to |
 |---|---|---|
 | `members` | students and staff, their fine balance | – |
